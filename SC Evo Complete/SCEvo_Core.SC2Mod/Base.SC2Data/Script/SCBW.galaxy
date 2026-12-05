@@ -1,6 +1,23 @@
 include "Script/SCBW/NydusCanalSCBW";
 include "Script/SCBW/DamageNotification";
+
+void SCEV_GAx3_ActorSendAsyn (playergroup players, actor a, string msg) {
+    actor agent = ActorCreate(null, "TriggerPerPlayerActorAgent", null, null, null);
+    actor target;
+    playergroup others = PlayerGroupActive();
+    libNtve_gf_RemovePlayerGroupFromPlayerGroup(players, others);
+    ActorRefSet(agent, "::actor.MsgTarget", a);
+    UIFlyerHelperOverride(players, 2);
+    UIFlyerHelperOverride(others, 0);
+    ActorSend(agent, "Signal SetTargetActual");
+    UIFlyerHelperClearOverride(PlayerGroupAll());
+    target = ActorFromActor(agent, "::actor.MsgTargetActual");
+    ActorSend(agent, "Destroy");
+    ActorSend(target, msg);
+}
+
 include "Script/SCBW/LegacySelection";
+include "Script/SCBW/LegacySelectionMultiplayer";
 // include "Script/UserTagExecution";
 // include "Script/TargetDummy";
 // include "Script/SCBW/MorphRefund";

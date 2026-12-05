@@ -1,0 +1,894 @@
+const int SCEV_LS_MAX_PLAYERS = 15;
+// Testing only: set false for lobby-only activation.
+const bool SCEV_LS_TEST_RANDOM_WITHOUT_LOBBY = false;
+int SCEV_lsTestLimit = 0;
+int SCEV_lsLimit = 0;
+bool SCEV_lsStarted = false;
+bool SCEV_lsScheduled = false;
+bool SCEV_lsRestoringOrders = false;
+bool[16] SCEV_lsPlayers;
+bool[16] SCEV_lsUpdating;
+bool[16] SCEV_lsShiftDown;
+bool[16] SCEV_lsCtrlDown;
+bool[16] SCEV_lsMouseDown;
+bool[16] SCEV_lsDragging;
+bool[16] SCEV_lsSpatialDrag;
+bool[16] SCEV_lsSpatialPending;
+bool[16] SCEV_lsSpatialAppend;
+fixed[16] SCEV_lsDragStartX;
+fixed[16] SCEV_lsDragStartY;
+trigger[16] SCEV_lsMouseMoveTrigger;
+unit[16] SCEV_lsHovered;
+unit[16] SCEV_lsHighlighted;
+unit[16] SCEV_lsSpatialAnchor;
+unitgroup[16] SCEV_lsPendingAdded;
+unitgroup[16] SCEV_lsSelection;
+unitgroup[16] SCEV_lsRejected;
+unitgroup[16][10] SCEV_lsControlGroups;
+unitgroup SCEV_lsOrderUnits;
+unitfilter SCEV_lsOrderFilter;
+
+bool SCEV_LSLobbyPresent () {
+    string value = GameAttributeGameValue("7312");
+    if (value == "0001") { return true; }
+    if (value == "0002") { return true; }
+    if (value == "0003") { return true; }
+    if (value == "0004") { return true; }
+    if (value == "0005") { return true; }
+    if (value == "0006") { return true; }
+    return false;
+}
+
+bool SCEV_LSTestFallback () {
+    if (SCEV_LS_TEST_RANDOM_WITHOUT_LOBBY == false) { return false; }
+    if (GameAttributeGameValue("7312") == "") { return true; }
+    return false;
+}
+
+bool SCEV_LSOverrideActive () {
+    if (SCEV_LSLobbyPresent() == true) { return true; }
+    if (libSCEV_gv_legacyMode == false) { return false; }
+    if (SCEV_LSTestFallback() == true) { return true; }
+    return false;
+}
+
+int SCEV_LSLobbyLimit () {
+    string value = GameAttributeGameValue("7312");
+    if (value == "0002") { return 12; }
+    if (value == "0003") { return 16; }
+    if (value == "0004") { return 18; }
+    if (value == "0005") { return 24; }
+    if (value == "0006") { return 1; }
+    if (SCEV_LSTestFallback()) {
+        if (SCEV_lsTestLimit == 0) {
+            SCEV_lsTestLimit = RandomInt(1, 5);
+            if (SCEV_lsTestLimit == 1) { SCEV_lsTestLimit = 12; }
+            else if (SCEV_lsTestLimit == 2) { SCEV_lsTestLimit = 16; }
+            else if (SCEV_lsTestLimit == 3) { SCEV_lsTestLimit = 18; }
+            else if (SCEV_lsTestLimit == 4) { SCEV_lsTestLimit = 24; }
+            else { SCEV_lsTestLimit = 1; }
+        }
+        return SCEV_lsTestLimit;
+    }
+    return 0;
+}
+
+bool SCEV_LSPlayer (int player) {
+    if ((player < 1) || (player > SCEV_LS_MAX_PLAYERS)) { return false; }
+    if (SCEV_lsStarted == false) { return false; }
+    if (SCEV_lsPlayers[player] == false) { return false; }
+    if (PlayerStatus(player) == c_playerStatusActive) { return true; }
+    return false;
+}
+
+bool SCEV_LSStructure (unit u) {
+    string type = UnitGetType(u);
+    if (UnitTypeTestAttribute(type, c_unitAttributeStructure) == false) { return false; }
+    if (UnitTypeTestFlag(type, c_unitFlagTreatStructureAsUnitForSelection) == true) { return false; }
+    return true;
+}
+
+void SCEV_LSUpdateHighlight (int player) {
+    unit u = SCEV_lsHovered[player];
+    SCEV_lsHighlighted[player] = null;
+    if (UnitIsValid(u) == false) { return; }
+    if (UnitIsAlive(u) == false) { return; }
+    if (SCEV_LSStructure(u) == true) {
+        if (SCEV_lsDragging[player] == true) { return; }
+        if ((SCEV_lsShiftDown[player] == true) && (UnitGroupCount(SCEV_lsSelection[player], c_unitCountAlive) > 0)) { return; }
+    }
+    SCEV_lsHighlighted[player] = u;
+}
+
+unitgroup SCEV_LSPrune (unitgroup current, unitgroup previous) {
+    unitgroup ordered = UnitGroupEmpty();
+    unitgroup result = UnitGroupEmpty();
+    int i;
+    int count;
+    int limit;
+    bool structures;
+    unit u;
+
+    count = UnitGroupCount(previous, c_unitCountAll);
+    for (i = 1; i <= count; i += 1) {
+        u = UnitGroupUnit(previous, i);
+        if (UnitIsValid(u) && UnitIsAlive(u) && UnitGroupHasUnit(current, u)) {
+            UnitGroupAdd(ordered, u);
+        }
+    }
+    count = UnitGroupCount(current, c_unitCountAll);
+    for (i = 1; i <= count; i += 1) {
+        u = UnitGroupUnit(current, i);
+        if (UnitIsValid(u) && UnitIsAlive(u) && !UnitGroupHasUnit(ordered, u)) {
+            UnitGroupAdd(ordered, u);
+        }
+    }
+    count = UnitGroupCount(ordered, c_unitCountAll);
+    if (count == 0) { return result; }
+    structures = SCEV_LSStructure(UnitGroupUnit(ordered, 1));
+    limit = SCEV_lsLimit;
+    if (structures) { limit = 1; }
+    for (i = 1; (i <= count) && (UnitGroupCount(result, c_unitCountAll) < limit); i += 1) {
+        u = UnitGroupUnit(ordered, i);
+        if (SCEV_LSStructure(u) == structures) { UnitGroupAdd(result, u); }
+    }
+    return result;
+}
+
+unitgroup SCEV_LSPruneWorldPosition (unitgroup current, unitgroup previous) {
+    unit[24] sorted;
+    fixed[24] leftEdges;
+    unitgroup chosen = UnitGroupEmpty();
+    unitgroup result = UnitGroupEmpty();
+    int i;
+    int j;
+    int count;
+    int slots;
+    int used = 0;
+    int limit = SCEV_lsLimit;
+    bool structures;
+    unit u;
+    unit first = null;
+    fixed left;
+
+    count = UnitGroupCount(previous, c_unitCountAll);
+    for (i = 1; i <= count; i += 1) {
+        u = UnitGroupUnit(previous, i);
+        if (UnitIsValid(u) && UnitIsAlive(u) && UnitGroupHasUnit(current, u)) {
+            first = u;
+            break;
+        }
+    }
+    count = UnitGroupCount(current, c_unitCountAll);
+    if (first == null) {
+        for (i = 1; i <= count; i += 1) {
+            u = UnitGroupUnit(current, i);
+            if (UnitIsValid(u) && UnitIsAlive(u)) { first = u; break; }
+        }
+    }
+    if (first == null) { return result; }
+    structures = SCEV_LSStructure(first);
+    if (structures) { limit = 1; }
+    if (limit > 24) { limit = 24; }
+    for (i = 1; (i <= UnitGroupCount(previous, c_unitCountAll)) && (UnitGroupCount(chosen, c_unitCountAll) < limit); i += 1) {
+        u = UnitGroupUnit(previous, i);
+        if (UnitIsValid(u) && UnitIsAlive(u) && UnitGroupHasUnit(current, u) && (SCEV_LSStructure(u) == structures)) {
+            UnitGroupAdd(chosen, u);
+        }
+    }
+    slots = limit - UnitGroupCount(chosen, c_unitCountAll);
+    for (i = 1; (i <= count) && (slots > 0); i += 1) {
+        u = UnitGroupUnit(current, i);
+        if (!UnitIsValid(u) || !UnitIsAlive(u) || UnitGroupHasUnit(chosen, u)) { continue; }
+        if (SCEV_LSStructure(u) != structures) { continue; }
+        left = PointGetX(UnitGetPosition(u)) - UnitGetPropertyFixed(u, c_unitPropRadius, c_unitPropCurrent);
+        j = used;
+        while ((j > 0) && (left < leftEdges[j - 1])) {
+            if (j < slots) {
+                sorted[j] = sorted[j - 1];
+                leftEdges[j] = leftEdges[j - 1];
+            }
+            j -= 1;
+        }
+        if (j < slots) {
+            sorted[j] = u;
+            leftEdges[j] = left;
+            if (used < slots) { used += 1; }
+        }
+    }
+    for (i = 0; i < used; i += 1) { UnitGroupAdd(chosen, sorted[i]); }
+    for (i = 1; i <= count; i += 1) {
+        u = UnitGroupUnit(current, i);
+        if (UnitGroupHasUnit(chosen, u)) { UnitGroupAdd(result, u); }
+    }
+    return result;
+}
+
+unitgroup SCEV_LSPruneModifier (unitgroup group) {
+    unitgroup alive = UnitGroupEmpty();
+    unitgroup result = UnitGroupEmpty();
+    int i;
+    int index;
+    int count;
+    int limit;
+    bool structures;
+    unit u;
+    for (i = 1; i <= UnitGroupCount(group, c_unitCountAll); i += 1) {
+        u = UnitGroupUnit(group, i);
+        if ((UnitIsValid(u) == true) && (UnitIsAlive(u) == true)) { UnitGroupAdd(alive, u); }
+    }
+    count = UnitGroupCount(alive, c_unitCountAll);
+    if (count == 0) { return result; }
+    structures = SCEV_LSStructure(UnitGroupUnit(alive, 1));
+    limit = SCEV_lsLimit;
+    if (structures == true) { limit = 1; }
+    for (i = 1; (i <= count) && (UnitGroupCount(result, c_unitCountAll) < limit); i += 1) {
+        index = i;
+        if (structures == true) { index = count - i + 1; }
+        u = UnitGroupUnit(alive, index);
+        if (SCEV_LSStructure(u) == structures) { UnitGroupAdd(result, u); }
+    }
+    return result;
+}
+
+bool SCEV_LSSyncTrackers (int player, unitgroup accepted) {
+    string tracker = "LegacySelection@MultiplayerSelectedUnits" + IntToString(player);
+    unitgroup tracked = UnitGroupCopy(UnitGetTrackedUnitGroup(null, tracker));
+    bool changed = false;
+    int i;
+    int count;
+    unit u;
+    for (i = 1; i <= UnitGroupCount(tracked, c_unitCountAll); i += 1) {
+        u = UnitGroupUnit(tracked, i);
+        if (UnitGroupHasUnit(accepted, u) == false) {
+            if (UnitIsValid(u) == true) { PlayerCreateEffectUnit(player, tracker + "Clear", u); }
+            changed = true;
+        }
+    }
+    for (i = 1; i <= UnitGroupCount(accepted, c_unitCountAll); i += 1) {
+        u = UnitGroupUnit(accepted, i);
+        if (UnitGroupHasUnit(tracked, u) == false) {
+            BehaviorAddToSharedTrackedUnitList(tracker, u);
+            changed = true;
+        }
+    }
+    count = UnitGroupCount(UnitGetTrackedUnitGroup(null, tracker), c_unitCountAlive);
+    if (player == 1) { libSCEV_gv_legacySelectionSelectedUnitCount_1 = count; }
+    else if (player == 2) { libSCEV_gv_legacySelectionSelectedUnitCount_2 = count; }
+    else if (player == 3) { libSCEV_gv_legacySelectionSelectedUnitCount_3 = count; }
+    else if (player == 4) { libSCEV_gv_legacySelectionSelectedUnitCount_4 = count; }
+    else if (player == 5) { libSCEV_gv_legacySelectionSelectedUnitCount_5 = count; }
+    else if (player == 6) { libSCEV_gv_legacySelectionSelectedUnitCount_6 = count; }
+    else if (player == 7) { libSCEV_gv_legacySelectionSelectedUnitCount_7 = count; }
+    else if (player == 8) { libSCEV_gv_legacySelectionSelectedUnitCount_8 = count; }
+    else if (player == 9) { libSCEV_gv_legacySelectionSelectedUnitCount_9 = count; }
+    else if (player == 10) { libSCEV_gv_legacySelectionSelectedUnitCount_10 = count; }
+    else if (player == 11) { libSCEV_gv_legacySelectionSelectedUnitCount_11 = count; }
+    else if (player == 12) { libSCEV_gv_legacySelectionSelectedUnitCount_12 = count; }
+    else if (player == 13) { libSCEV_gv_legacySelectionSelectedUnitCount_13 = count; }
+    else if (player == 14) { libSCEV_gv_legacySelectionSelectedUnitCount_14 = count; }
+    else if (player == 15) { libSCEV_gv_legacySelectionSelectedUnitCount_15 = count; }
+    return changed;
+}
+
+void SCEV_LSEnsureSelectionActor (unit u) {
+    int player;
+    string actorLink;
+    if (UnitIsValid(u) == false) { return; }
+    if (UnitIsAlive(u) == false) { return; }
+    if (UnitHasBehavior2(u, "LegacySelection@MultiplayerActorSupport") == false) {
+        UnitBehaviorAddPlayer(u, "LegacySelection@MultiplayerActorSupport", UnitGetOwner(u), 1);
+        for (player = 1; player <= SCEV_LS_MAX_PLAYERS; player += 1) {
+            if (SCEV_LSPlayer(player) == true) {
+                actorLink = "LegacySelection@MultiplayerSelectionRings" + IntToString(player);
+                if (CatalogEntryIsValid(c_gameCatalogActor, actorLink) == true) {
+                    SCEV_GAx3_ActorSendAsyn(PlayerGroupSingle(player), ActorFromScope(ActorScopeFromUnit(u), "::Main"), "Create " + actorLink);
+                }
+            }
+        }
+    }
+}
+
+void SCEV_LSUpdateSelectionActor (int player, unit u) {
+    if (UnitIsValid(u) == false) { return; }
+    if (UnitIsAlive(u) == false) { return; }
+    if (CatalogEntryIsValid(c_gameCatalogActor, "LegacySelection@MultiplayerSelectionRings" + IntToString(player)) == false) { return; }
+    SCEV_GAx3_ActorSendAsyn(PlayerGroupSingle(player), ActorFromScope(ActorScopeFromUnit(u), "::scope.LegacySelectionMPActor" + IntToString(player)), "Signal LegacySelectionMPUpdate" + IntToString(player));
+}
+
+void SCEV_LSApplySelection (int player, unitgroup current, unitgroup accepted, bool selectionEvent) {
+    unitgroup removed;
+    unitgroup added;
+    unitgroup actorUnits;
+    bool updateActors = selectionEvent;
+    unit u;
+    int i;
+    if (!SCEV_LSPlayer(player) || SCEV_lsUpdating[player]) { return; }
+    SCEV_lsUpdating[player] = true;
+    if (!SCBW_UnitGroupsEqual(accepted, SCEV_lsSelection[player])) {
+        SCEV_lsRejected[player] = UnitGroupEmpty();
+    }
+    if (SCEV_LSSyncTrackers(player, accepted) == true) { updateActors = true; }
+    SCEV_lsSelection[player] = accepted;
+    SCEV_LSUpdateHighlight(player);
+    for (i = 1; i <= UnitGroupCount(current, c_unitCountAll); i += 1) {
+        SCEV_LSEnsureSelectionActor(UnitGroupUnit(current, i));
+    }
+    removed = UnitGroupCopy(current);
+    UnitGroupRemoveUnitGroup(removed, accepted);
+    for (i = UnitGroupCount(removed, c_unitCountAll); i >= 1; i -= 1) {
+        u = UnitGroupUnit(removed, i);
+        if (UnitIsValid(u) == false) { UnitGroupRemove(removed, u); }
+        else if (UnitIsAlive(u) == false) { UnitGroupRemove(removed, u); }
+    }
+    if (UnitGroupCount(removed, c_unitCountAll) > 0) {
+        updateActors = true;
+        UnitGroupAddUnitGroup(SCEV_lsRejected[player], removed);
+        UnitGroupSelect(removed, player, false);
+    }
+    added = UnitGroupCopy(SCEV_lsPendingAdded[player]);
+    UnitGroupRemoveUnitGroup(added, accepted);
+    UnitGroupRemoveUnitGroup(SCEV_lsPendingAdded[player], added);
+    added = UnitGroupCopy(accepted);
+    UnitGroupRemoveUnitGroup(added, current);
+    if (UnitGroupCount(added, c_unitCountAll) > 0) {
+        updateActors = true;
+        UnitGroupAddUnitGroup(SCEV_lsPendingAdded[player], added);
+        UnitGroupSelect(added, player, true);
+    }
+    UnitGroupRemoveUnitGroup(SCEV_lsRejected[player], accepted);
+    if (updateActors == true) {
+        actorUnits = SCBW_MergeUnitGroups(current, accepted, true);
+        for (i = 1; i <= UnitGroupCount(actorUnits, c_unitCountAll); i += 1) {
+            u = UnitGroupUnit(actorUnits, i);
+            SCEV_LSEnsureSelectionActor(u);
+            SCEV_LSUpdateSelectionActor(player, u);
+        }
+    }
+    if (!SCBW_UnitGroupsEqual(current, accepted) && (UnitGroupCount(accepted, c_unitCountAlive) > 1)) {
+        libSCEV_gf_LegacySelectionMultiplayerRefreshUI(PlayerGroupSingle(player));
+    }
+    SCEV_lsUpdating[player] = false;
+}
+
+void SCEV_LSReconcile (int player, bool selectionEvent) {
+    unitgroup current;
+    unitgroup accepted;
+    unitgroup priority;
+    unit anchor;
+    if (!SCEV_LSPlayer(player) || SCEV_lsUpdating[player]) { return; }
+    if (SCEV_lsSpatialDrag[player]) {
+        if (SCEV_lsMouseDown[player] || !SCEV_lsSpatialPending[player]) { return; }
+        SCEV_lsSpatialDrag[player] = false;
+        SCEV_lsSpatialPending[player] = false;
+        current = UnitGroupSelected(player);
+        priority = UnitGroupEmpty();
+        anchor = SCEV_lsSpatialAnchor[player];
+        SCEV_lsSpatialAnchor[player] = null;
+        if (UnitIsValid(anchor) && UnitIsAlive(anchor) && UnitGroupHasUnit(current, anchor)) {
+            UnitGroupAdd(priority, anchor);
+        }
+        if (SCEV_lsSpatialAppend[player]) { UnitGroupAddUnitGroup(priority, SCEV_lsSelection[player]); }
+        accepted = libSCEV_gf_LegacySelectionWorldPositionPrune(current, priority);
+    }
+    else {
+        current = UnitGroupSelected(player);
+        accepted = SCEV_LSPrune(current, SCEV_lsSelection[player]);
+    }
+    SCEV_LSApplySelection(player, current, accepted, selectionEvent);
+}
+
+bool SCEV_LSShiftDownEvent (bool testConds, bool runActions) {
+    if (runActions == true) {
+        SCEV_lsShiftDown[EventPlayer()] = true;
+        SCEV_LSUpdateHighlight(EventPlayer());
+    }
+    return true;
+}
+
+bool SCEV_LSShiftUpEvent (bool testConds, bool runActions) {
+    if (runActions == true) {
+        SCEV_lsShiftDown[EventPlayer()] = false;
+        SCEV_LSUpdateHighlight(EventPlayer());
+    }
+    return true;
+}
+
+bool SCEV_LSCtrlDownEvent (bool testConds, bool runActions) {
+    if (runActions == true) { SCEV_lsCtrlDown[EventPlayer()] = true; }
+    return true;
+}
+
+bool SCEV_LSCtrlUpEvent (bool testConds, bool runActions) {
+    if (runActions == true) { SCEV_lsCtrlDown[EventPlayer()] = false; }
+    return true;
+}
+
+bool SCEV_LSHighlightEvent (bool testConds, bool runActions) {
+    if (runActions == true) {
+        SCEV_lsHovered[EventPlayer()] = EventUnit();
+        SCEV_LSUpdateHighlight(EventPlayer());
+    }
+    return true;
+}
+
+bool SCEV_LSUnhighlightEvent (bool testConds, bool runActions) {
+    int player;
+    if (runActions == false) { return true; }
+    player = EventPlayer();
+    if (SCEV_lsHovered[player] == EventUnit()) { SCEV_lsHovered[player] = null; }
+    SCEV_LSUpdateHighlight(player);
+    return true;
+}
+
+bool SCEV_LSMouseDownEvent (bool testConds, bool runActions) {
+    int player;
+    if (runActions == false) { return true; }
+    player = EventPlayer();
+    if (SCEV_LSPlayer(player) == false) { return true; }
+    SCEV_LSReconcile(player, false);
+    SCEV_lsSpatialDrag[player] = false;
+    SCEV_lsSpatialPending[player] = false;
+    SCEV_lsSpatialAppend[player] = SCEV_lsShiftDown[player];
+    SCEV_lsSpatialAnchor[player] = null;
+    SCEV_lsMouseDown[player] = true;
+    SCEV_lsDragging[player] = false;
+    SCEV_lsDragStartX[player] = EventMouseClickedPosXUI();
+    SCEV_lsDragStartY[player] = EventMouseClickedPosYUI();
+    TriggerEnable(SCEV_lsMouseMoveTrigger[player], true);
+    SCEV_LSUpdateHighlight(player);
+    return true;
+}
+
+bool SCEV_LSMouseUpEvent (bool testConds, bool runActions) {
+    int player;
+    if (runActions == false) { return true; }
+    player = EventPlayer();
+    if (SCEV_LSPlayer(player) == false) { return true; }
+    SCEV_lsMouseDown[player] = false;
+    SCEV_lsDragging[player] = false;
+    TriggerEnable(SCEV_lsMouseMoveTrigger[player], false);
+    SCEV_LSUpdateHighlight(player);
+    return true;
+}
+
+bool SCEV_LSMouseMoveEvent (bool testConds, bool runActions) {
+    int player;
+    int dx;
+    int dy;
+    if (runActions == false) { return true; }
+    player = EventPlayer();
+    if (SCEV_LSPlayer(player) == false) { return true; }
+    if (SCEV_lsMouseDown[player] == false) { return true; }
+    if (SCEV_lsDragging[player] == true) { return true; }
+    dx = AbsI(FixedToInt(EventMouseMovedPosXUI()) - FixedToInt(SCEV_lsDragStartX[player]));
+    dy = AbsI(FixedToInt(EventMouseMovedPosYUI()) - FixedToInt(SCEV_lsDragStartY[player]));
+    if ((dx > 10) || (dy > 10)) {
+        SCEV_lsDragging[player] = true;
+        SCEV_lsSpatialDrag[player] = true;
+        SCEV_LSUpdateHighlight(player);
+    }
+    return true;
+}
+
+bool SCEV_LSUnitSelectedEvent (bool testConds, bool runActions) {
+    int player;
+    unit selected;
+    unit highlighted;
+    bool structure;
+    unitgroup current;
+    unitgroup candidate;
+    unitgroup accepted;
+    if (runActions == false) { return true; }
+    player = EventPlayer();
+    if (!SCEV_LSPlayer(player) || SCEV_lsUpdating[player]) { return true; }
+    selected = EventUnit();
+    if (UnitIsValid(selected) == false) { return true; }
+    if (UnitIsAlive(selected) == false) { return true; }
+    if (UnitGroupHasUnit(SCEV_lsPendingAdded[player], selected) == true) {
+        UnitGroupRemove(SCEV_lsPendingAdded[player], selected);
+        SCEV_LSSyncTrackers(player, SCEV_lsSelection[player]);
+        return true;
+    }
+    if (SCEV_lsSpatialDrag[player]) {
+        SCEV_lsSpatialPending[player] = true;
+        SCEV_lsDragging[player] = false;
+        SCEV_lsMouseDown[player] = false;
+        return true;
+    }
+    if (SCEV_lsCtrlDown[player] && !SCEV_LSStructure(selected)) {
+        SCEV_lsSpatialDrag[player] = true;
+        SCEV_lsSpatialPending[player] = true;
+        SCEV_lsSpatialAppend[player] = SCEV_lsShiftDown[player];
+        SCEV_LSUpdateHighlight(player);
+        highlighted = SCEV_lsHighlighted[player];
+        SCEV_lsSpatialAnchor[player] = null;
+        if (UnitIsValid(highlighted) && UnitIsAlive(highlighted)) {
+            if (UnitGetType(highlighted) == UnitGetType(selected)) {
+                SCEV_lsSpatialAnchor[player] = highlighted;
+            }
+        }
+        return true;
+    }
+    current = UnitGroupSelected(player);
+    SCEV_LSUpdateHighlight(player);
+    highlighted = SCEV_lsHighlighted[player];
+    structure = SCEV_LSStructure(selected);
+    if ((SCEV_lsShiftDown[player] == true) && (structure == false)) {
+        candidate = SCBW_MergeUnitGroups(SCEV_lsSelection[player], current, true);
+        accepted = SCEV_LSPruneModifier(candidate);
+    }
+    else if ((SCEV_lsShiftDown[player] == true) && (structure == true) && (UnitGroupCount(SCEV_lsSelection[player], c_unitCountAlive) > 0)) {
+        accepted = SCEV_LSPruneModifier(SCEV_lsSelection[player]);
+    }
+    else if ((SCEV_lsCtrlDown[player] == true) && (structure == true) && (SCEV_lsDragging[player] == false)) {
+        accepted = UnitGroupEmpty();
+        if ((UnitIsValid(highlighted) == true) && (UnitGroupHasUnit(current, highlighted) == true)) {
+            if (SCEV_LSStructure(highlighted) == true) { UnitGroupAdd(accepted, highlighted); }
+        }
+        if (UnitGroupCount(accepted, c_unitCountAll) == 0) { UnitGroupAdd(accepted, selected); }
+    }
+    else { accepted = SCEV_LSPruneModifier(current); }
+    SCEV_LSApplySelection(player, current, accepted, true);
+    return true;
+}
+
+bool SCEV_LSSelectionEvent (bool testConds, bool runActions) {
+    int player;
+    unit u;
+    if (!runActions) { return true; }
+    player = EventPlayer();
+    if (!SCEV_LSPlayer(player) || SCEV_lsUpdating[player]) { return true; }
+    if (SCEV_lsSpatialDrag[player]) {
+        SCEV_lsSpatialPending[player] = true;
+        return true;
+    }
+    u = EventUnit();
+    UnitGroupRemove(SCEV_lsSelection[player], u);
+    UnitGroupRemove(SCEV_lsPendingAdded[player], u);
+    SCEV_LSSyncTrackers(player, SCEV_lsSelection[player]);
+    SCEV_LSUpdateHighlight(player);
+    return true;
+}
+
+bool SCEV_LSControlGroupEvent (bool testConds, bool runActions) {
+    int player;
+    int hotkey;
+    int index;
+    unitgroup group;
+    unitgroup old;
+    if (!runActions) { return true; }
+    player = EventPlayer();
+    if (!SCEV_LSPlayer(player)) { return true; }
+    hotkey = EventHotkeyPressed();
+    if ((hotkey >= c_hotkeyControlGroupAssign0) && (hotkey <= c_hotkeyControlGroupAssign9)) {
+        index = hotkey - c_hotkeyControlGroupAssign0;
+        SCEV_LSReconcile(player, false);
+        group = UnitGroupCopy(SCEV_lsSelection[player]);
+    }
+    else if ((hotkey >= c_hotkeyControlGroupAppend0) && (hotkey <= c_hotkeyControlGroupAppend9)) {
+        index = hotkey - c_hotkeyControlGroupAppend0;
+        old = SCEV_lsControlGroups[player][index];
+        SCEV_LSReconcile(player, false);
+        group = SCBW_MergeUnitGroups(old, SCEV_lsSelection[player], true);
+        group = SCEV_LSPrune(group, old);
+    }
+    else if ((hotkey >= c_hotkeyControlGroupRecall0) && (hotkey <= c_hotkeyControlGroupRecall9)) {
+        SCEV_lsSpatialDrag[player] = false;
+        SCEV_lsSpatialPending[player] = false;
+        SCEV_lsSpatialAnchor[player] = null;
+        index = hotkey - c_hotkeyControlGroupRecall0;
+        group = UnitControlGroup(player, index);
+        group = SCEV_LSPrune(group, SCEV_lsControlGroups[player][index]);
+    }
+    else { return true; }
+    SCEV_lsControlGroups[player][index] = UnitGroupCopy(group);
+    if (!SCBW_UnitGroupsEqual(group, UnitControlGroup(player, index))) {
+        UnitControlGroupClear(player, index);
+        UnitControlGroupAddUnits(player, index, group);
+    }
+    return true;
+}
+
+void SCEV_LSSaveOrders (unit u) {
+    libSCEV_gf_LegacySelectionFlushUnitOrders(u);
+    libSCEV_gf_LegacySelectionSaveUnitOrders(u);
+}
+
+void SCEV_LSRestoreOrders (unit u) {
+    string prefix = "LGS#" + IntToString(UnitGetTag(u)) + "#";
+    int count = FixedToInt(UnitGetCustomValue(u, 61));
+    int i;
+    int queue = c_orderQueueReplace;
+    order saved;
+    for (i = 0; i < count; i += 1) {
+        saved = DataTableGetOrder(true, prefix + IntToString(i));
+        OrderSetFlag(saved, c_cmdScript, true);
+        OrderSetFlag(saved, c_cmdQueued, queue != c_orderQueueReplace);
+        if (UnitOrderIsValid(u, saved)) {
+            UnitIssueOrder(u, saved, queue);
+            queue = c_orderQueueAddToEnd;
+        }
+        DataTableValueRemove(true, prefix + IntToString(i));
+    }
+    if (queue == c_orderQueueReplace) {
+        saved = Order(AbilityCommand("stop", 0));
+        OrderSetFlag(saved, c_cmdScript, true);
+        if (UnitOrderIsValid(u, saved)) { UnitIssueOrder(u, saved, c_orderQueueReplace); }
+    }
+    UnitSetCustomValue(u, 61, 0.0);
+}
+
+bool SCEV_LSOrderEvent (bool testConds, bool runActions) {
+    unit u;
+    order issued;
+    int player;
+    bool restoreAI;
+    if (!runActions || !SCEV_lsStarted || SCEV_lsRestoringOrders) { return true; }
+    u = EventUnit();
+    if (!UnitIsValid(u) || !UnitIsAlive(u)) { return true; }
+    issued = EventUnitOrder();
+    player = OrderGetPlayer(issued);
+    if (OrderGetFlag(issued, c_cmdUser) && !OrderGetFlag(issued, c_cmdScript) && SCEV_LSPlayer(player)) {
+        SCEV_LSReconcile(player, false);
+        if (!UnitGroupHasUnit(SCEV_lsSelection[player], u) && (UnitGroupHasUnit(UnitGroupSelected(player), u) || UnitGroupHasUnit(SCEV_lsRejected[player], u))) {
+            restoreAI = (PlayerType(UnitGetOwner(u)) == c_playerTypeComputer) && !AIIsScriptControlled(u);
+            SCEV_lsRestoringOrders = true;
+            SCEV_LSRestoreOrders(u);
+            SCEV_LSSaveOrders(u);
+            SCEV_lsRestoringOrders = false;
+            if (restoreAI) { AISetUnitScriptControlled(u, false); }
+            return true;
+        }
+    }
+    UnitGroupAdd(SCEV_lsOrderUnits, u);
+    SCEV_LSSaveOrders(u);
+    return true;
+}
+
+bool SCEV_LSUnitCreatedEvent (bool testConds, bool runActions) {
+    unit u;
+    if (!runActions || !SCEV_lsStarted) { return true; }
+    u = EventUnitCreatedUnit();
+    if (UnitIsValid(u) && UnitTestState(u, c_unitStateSelectable) && UnitFilterMatch(u, UnitGetOwner(u), SCEV_lsOrderFilter)) {
+        SCEV_LSEnsureSelectionActor(u);
+        UnitGroupAdd(SCEV_lsOrderUnits, u);
+        SCEV_LSSaveOrders(u);
+    }
+    return true;
+}
+
+bool SCEV_LSUnitRemovedEvent (bool testConds, bool runActions) {
+    unit u;
+    int player;
+    int index;
+    if (!runActions || !SCEV_lsStarted) { return true; }
+    u = EventUnit();
+    if (UnitIsValid(u)) {
+        libSCEV_gf_LegacySelectionFlushUnitOrders(u);
+        UnitSetCustomValue(u, 61, 0.0);
+    }
+    UnitGroupRemove(SCEV_lsOrderUnits, u);
+    for (player = 1; player <= SCEV_LS_MAX_PLAYERS; player += 1) {
+        if (SCEV_lsPlayers[player] == true) {
+            UnitGroupRemove(SCEV_lsSelection[player], u);
+            UnitGroupRemove(SCEV_lsPendingAdded[player], u);
+            UnitGroupRemove(SCEV_lsRejected[player], u);
+            for (index = 0; index < 10; index += 1) {
+                UnitGroupRemove(SCEV_lsControlGroups[player][index], u);
+            }
+            if (SCEV_lsHovered[player] == u) { SCEV_lsHovered[player] = null; }
+            SCEV_LSSyncTrackers(player, SCEV_lsSelection[player]);
+            SCEV_LSUpdateHighlight(player);
+        }
+    }
+    return true;
+}
+
+bool SCEV_LSTick (bool testConds, bool runActions) {
+    int i;
+    int count;
+    unit u;
+    if (!runActions || !SCEV_lsStarted) { return true; }
+    for (i = 1; i <= SCEV_LS_MAX_PLAYERS; i += 1) {
+        SCEV_LSReconcile(i, false);
+        if (SCEV_LSPlayer(i)) {
+            SCEV_lsRejected[i] = UnitGroupEmpty();
+            SCEV_LSUpdateHighlight(i);
+        }
+    }
+    count = UnitGroupCount(SCEV_lsOrderUnits, c_unitCountAll);
+    for (i = count; i >= 1; i -= 1) {
+        u = UnitGroupUnit(SCEV_lsOrderUnits, i);
+        if (!UnitIsValid(u) || !UnitIsAlive(u)) {
+            if (UnitIsValid(u)) { libSCEV_gf_LegacySelectionFlushUnitOrders(u); }
+            UnitGroupRemove(SCEV_lsOrderUnits, u);
+        }
+        else { SCEV_LSSaveOrders(u); }
+    }
+    return true;
+}
+
+void SCEV_LSSetupUI (playergroup players) {
+    int i;
+    int frame;
+    int consoleFrame;
+    DialogControlHookupStandard(c_triggerControlTypePanel, "UIContainer/ConsoleUIContainer/InfoPanel/InfoPaneGroup");
+    libSCEV_gv_legacySelectionUnitGroupFrame = DialogControlLastCreated();
+    for (i = c_hotkeyControlGroupAppendAndSteal0; i <= c_hotkeyControlGroupAppendAndSteal9; i += 1) {
+        UISetHotkeyAllowed(players, i, false);
+    }
+    for (i = c_hotkeyControlGroupAssignAndSteal0; i <= c_hotkeyControlGroupAssignAndSteal9; i += 1) {
+        UISetHotkeyAllowed(players, i, false);
+    }
+    for (i = 0; i < SCEV_lsLimit; i += 1) {
+        DialogControlHookupStandard(c_triggerControlTypePanel, "UIContainer/ConsoleUIContainer/InfoPanel/InfoPaneGroup/PageFrame0/GroupUnitButton" + IntToString(i));
+        frame = DialogControlLastCreated();
+        libNtve_gf_SetDialogItemAcceptMouse(frame, true, players);
+        DialogControlFadeTransparency(frame, players, 0.0, 0.0);
+    }
+    for (i = SCEV_lsLimit; i < 24; i += 1) {
+        DialogControlHookupStandard(c_triggerControlTypePanel, "UIContainer/ConsoleUIContainer/InfoPanel/InfoPaneGroup/PageFrame0/GroupUnitButton" + IntToString(i));
+        frame = DialogControlLastCreated();
+        libNtve_gf_SetDialogItemAcceptMouse(frame, false, players);
+        DialogControlFadeTransparency(frame, players, 0.0, 100.0);
+    }
+    for (i = 0; i < 6; i += 1) {
+        DialogControlHookupStandard(c_triggerControlTypePanel, "UIContainer/ConsoleUIContainer/InfoPanel/InfoPaneGroup/PageButton" + IntToString(i));
+        frame = DialogControlLastCreated();
+        libNtve_gf_SetDialogItemAcceptMouse(frame, false, players);
+        DialogControlFadeTransparency(frame, players, 0.0, 100.0);
+    }
+    DialogControlHookupStandard(c_triggerControlTypePanel, "UIContainer/ConsoleUIContainer");
+    consoleFrame = DialogControlLastCreated();
+    for (i = 1; i <= SCEV_LS_MAX_PLAYERS; i += 1) {
+        if (SCEV_LSPlayer(i) == true) {
+            DialogControlSetAnimationState(consoleFrame, PlayerGroupSingle(i), "LegacySelection_PlayerId", IntToString(i));
+        }
+    }
+    DialogControlSetAnimationState(consoleFrame, players, "LegacySelectionMultiplayer", IntToString(SCEV_lsLimit));
+    DialogControlSetAnimationState(consoleFrame, players, "LegacySelectionMultiplayerActive", "True");
+}
+
+bool SCEV_LSLoadEvent (bool testConds, bool runActions) {
+    playergroup players;
+    int i;
+    if (!runActions || !SCEV_lsStarted) { return true; }
+    players = PlayerGroupEmpty();
+    for (i = 1; i <= SCEV_LS_MAX_PLAYERS; i += 1) {
+        if (SCEV_LSPlayer(i)) { PlayerGroupAdd(players, i); }
+    }
+    SCEV_LSSetupUI(players);
+    for (i = 1; i <= SCEV_LS_MAX_PLAYERS; i += 1) {
+        SCEV_lsShiftDown[i] = false;
+        SCEV_lsCtrlDown[i] = false;
+        SCEV_lsMouseDown[i] = false;
+        SCEV_lsDragging[i] = false;
+        SCEV_lsSpatialDrag[i] = false;
+        SCEV_lsSpatialPending[i] = false;
+        SCEV_lsSpatialAppend[i] = false;
+        SCEV_lsSpatialAnchor[i] = null;
+        SCEV_lsHovered[i] = null;
+        SCEV_lsHighlighted[i] = null;
+        SCEV_lsPendingAdded[i] = UnitGroupEmpty();
+        if (SCEV_lsMouseMoveTrigger[i] != null) { TriggerEnable(SCEV_lsMouseMoveTrigger[i], false); }
+        SCEV_LSReconcile(i, true);
+    }
+    return true;
+}
+
+bool SCEV_LSStartEvent (bool testConds, bool runActions) {
+    int player;
+    int index;
+    int i;
+    unit u;
+    playergroup players;
+    trigger selection;
+    trigger deselection;
+    trigger shiftDown;
+    trigger shiftUp;
+    trigger ctrlDown;
+    trigger ctrlUp;
+    trigger highlight;
+    trigger unhighlight;
+    trigger mouseDown;
+    trigger mouseUp;
+    trigger groups;
+    trigger orders;
+    trigger created;
+    trigger removed;
+    trigger tick;
+    trigger load;
+    if (!runActions || SCEV_lsStarted || !libSCEV_gv_legacyMode || !SCEV_LSOverrideActive()) { return true; }
+    SCEV_lsLimit = SCEV_LSLobbyLimit();
+    if (SCEV_lsLimit == 0) { return true; }
+    players = PlayerGroupEmpty();
+    selection = TriggerCreate("SCEV_LSUnitSelectedEvent");
+    deselection = TriggerCreate("SCEV_LSSelectionEvent");
+    shiftDown = TriggerCreate("SCEV_LSShiftDownEvent");
+    shiftUp = TriggerCreate("SCEV_LSShiftUpEvent");
+    ctrlDown = TriggerCreate("SCEV_LSCtrlDownEvent");
+    ctrlUp = TriggerCreate("SCEV_LSCtrlUpEvent");
+    highlight = TriggerCreate("SCEV_LSHighlightEvent");
+    unhighlight = TriggerCreate("SCEV_LSUnhighlightEvent");
+    mouseDown = TriggerCreate("SCEV_LSMouseDownEvent");
+    mouseUp = TriggerCreate("SCEV_LSMouseUpEvent");
+    groups = TriggerCreate("SCEV_LSControlGroupEvent");
+    for (player = 1; player <= SCEV_LS_MAX_PLAYERS; player += 1) {
+        if ((PlayerType(player) == c_playerTypeUser) && (PlayerStatus(player) == c_playerStatusActive)) {
+            SCEV_lsPlayers[player] = true;
+            SCEV_lsSelection[player] = UnitGroupEmpty();
+            SCEV_lsRejected[player] = UnitGroupEmpty();
+            SCEV_lsPendingAdded[player] = UnitGroupEmpty();
+            PlayerGroupAdd(players, player);
+            TriggerAddEventUnitSelected(selection, null, player, true);
+            TriggerAddEventUnitSelected(deselection, null, player, false);
+            TriggerAddEventKeyPressed(shiftDown, player, c_keyShift, true, 0, 0, 0);
+            TriggerAddEventKeyPressed(shiftUp, player, c_keyShift, false, 0, 0, 0);
+            TriggerAddEventKeyPressed(ctrlDown, player, c_keyControl, true, 0, 0, 0);
+            TriggerAddEventKeyPressed(ctrlUp, player, c_keyControl, false, 0, 0, 0);
+            TriggerAddEventUnitHighlight(highlight, null, player, true);
+            TriggerAddEventUnitHighlight(unhighlight, null, player, false);
+            TriggerAddEventMouseClicked(mouseDown, player, c_mouseButtonLeft, true);
+            TriggerAddEventMouseClicked(mouseUp, player, c_mouseButtonLeft, false);
+            SCEV_lsMouseMoveTrigger[player] = TriggerCreate("SCEV_LSMouseMoveEvent");
+            TriggerAddEventMouseMoved(SCEV_lsMouseMoveTrigger[player], player);
+            TriggerEnable(SCEV_lsMouseMoveTrigger[player], false);
+            for (index = 0; index < 10; index += 1) {
+                SCEV_lsControlGroups[player][index] = SCEV_LSPrune(UnitControlGroup(player, index), UnitGroupEmpty());
+                UnitControlGroupClear(player, index);
+                UnitControlGroupAddUnits(player, index, SCEV_lsControlGroups[player][index]);
+                TriggerAddEventHotkeyPressed(groups, player, c_hotkeyControlGroupAssign0 + index, true);
+                TriggerAddEventHotkeyPressed(groups, player, c_hotkeyControlGroupAppend0 + index, true);
+                TriggerAddEventHotkeyPressed(groups, player, c_hotkeyControlGroupRecall0 + index, true);
+            }
+        }
+    }
+    SCEV_lsStarted = true;
+    SCEV_lsOrderFilter = UnitFilter(0, 0, (1 << c_targetFilterMissile) | (1 << c_targetFilterUncommandable), (1 << (c_targetFilterDead - 32)));
+    SCEV_lsOrderUnits = UnitGroup(null, c_playerAny, RegionEntireMap(), SCEV_lsOrderFilter, 0);
+    for (i = 1; i <= UnitGroupCount(SCEV_lsOrderUnits, c_unitCountAll); i += 1) {
+        u = UnitGroupUnit(SCEV_lsOrderUnits, i);
+        SCEV_LSEnsureSelectionActor(u);
+        SCEV_LSSaveOrders(u);
+    }
+    orders = TriggerCreate("SCEV_LSOrderEvent");
+    TriggerAddEventUnitOrder(orders, null, null);
+    created = TriggerCreate("SCEV_LSUnitCreatedEvent");
+    TriggerAddEventUnitCreated(created, null, null, null);
+    removed = TriggerCreate("SCEV_LSUnitRemovedEvent");
+    TriggerAddEventUnitDied(removed, null);
+    TriggerAddEventUnitRemoved(removed, null);
+    tick = TriggerCreate("SCEV_LSTick");
+    TriggerAddEventTimePeriodic(tick, 0.25, c_timeGame);
+    load = TriggerCreate("SCEV_LSLoadEvent");
+    TriggerAddEventLoadGameDone(load);
+    TriggerAddEventGeneric(load, "ReplayTakeCommand");
+    for (player = 1; player <= SCEV_LS_MAX_PLAYERS; player += 1) {
+        SCEV_LSReconcile(player, false);
+    }
+    SCEV_LSSetupUI(players);
+    if (SCEV_LS_TEST_RANDOM_WITHOUT_LOBBY == true) {
+        if (SCEV_lsLimit == 1) {
+            UIDisplayMessage(players, c_messageAreaChat, StringToText("Legacy Selection: 1 unit or structure."));
+        }
+        else {
+            UIDisplayMessage(players, c_messageAreaChat, StringToText("Legacy Selection: " + IntToString(SCEV_lsLimit) + " units (1 structure)."));
+        }
+    }
+    for (player = 1; player <= SCEV_LS_MAX_PLAYERS; player += 1) {
+        SCEV_LSReconcile(player, false);
+    }
+    return true;
+}
+
+void SCEV_LSLobbyInit () {
+    trigger start;
+    timer delay;
+    if (SCEV_lsScheduled || !libSCEV_gv_legacyMode || !SCEV_LSOverrideActive() || (SCEV_LSLobbyLimit() == 0)) { return; }
+    SCEV_lsScheduled = true;
+    start = TriggerCreate("SCEV_LSStartEvent");
+    delay = TimerCreate();
+    TriggerAddEventTimer(start, delay);
+    TimerStart(delay, 0.0625, false, c_timeGame);
+}

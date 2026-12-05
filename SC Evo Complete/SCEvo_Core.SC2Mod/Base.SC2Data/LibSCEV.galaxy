@@ -29,6 +29,7 @@ void libSCEV_InitVariables () {
     libSCEV_gv_missChanceRevealTimer = TimerCreate();
     libSCEV_gv_missChanceTrigger = libSCEV_gt_MissChanceHighGroundRegionEnter;
     libSCEV_gv_legacyCheatDirectiveTimer = TimerCreate();
+    libSCEV_gv_legacySelectionLimit = 12;
     libSCEV_gv_legacySelectionPlayers = PlayerGroupEmpty();
     for (init_i = 0; init_i <= libSCEV_gv_legacySelectionMaxPlayers; init_i += 1) {
         libSCEV_gv_legacySelectionLastControlGroupRecall[init_i] = -1;
@@ -84,9 +85,6 @@ void libSCEV_InitVariables () {
     libSCEV_gv_customizeMenuCloseButton = c_invalidDialogControlId;
     libSCEV_gv_difficultyOptionsBankSection = "";
     libSCEV_gv_difficultyOptionsBankKey = "";
-    for (init_i = 0; init_i <= 4; init_i += 1) {
-        libSCEV_gv_difficultyOptionsPresetButton[init_i] = c_invalidDialogControlId;
-    }
     libSCEV_gv_difficultyOptionsPresetLoaded = "";
     libSCEV_gv_difficultyOptionsMenuButton = c_invalidDialogControlId;
     libSCEV_gv_difficultyOptionsLimitedRallyPlayers = PlayerGroupEmpty();
@@ -159,6 +157,9 @@ void libSCEV_InitVariables () {
     libSCEV_gv_collectionsPreview_UnlockPanel_ProgressBar = c_invalidDialogControlId;
     libSCEV_gv_collectionsPreview_EquipButton = c_invalidDialogControlId;
     libSCEV_gv_collectionsPreview_EquipConfirmation = c_invalidDialogControlId;
+    libSCEV_gv_multiplayerPresetTimeScale = 1.0;
+    libSCEV_gv_multiplayerPresetSeconds = 60;
+    libSCEV_gv_multiplayerPresetStatus = c_invalidDialogControlId;
 }
 
 // Custom Script
@@ -253,6 +254,7 @@ bool auto_libSCEV_gf_LegacyExtensionInit_TriggerFunc (bool testConds, bool runAc
     else {
         libSCEV_gf_LegacyUpdateResources();
     }
+    SCEV_LSLobbyInit();
     return true;
 }
 
@@ -1219,6 +1221,7 @@ void libSCEV_gf_LegacyModeActivate () {
             TechTreeAbilityAllow(auto024F4E9E_var, UserDataGetAbilCmd("LegacyDisableRedirect", lv_abilInstance, "Ability", 1), false);
         }
     }
+    SCEV_LSLobbyInit();
 }
 
 void libSCEV_gf_LegacyUnitSwapActivate (bool lp_activateDeactivate) {
@@ -1587,6 +1590,7 @@ void libSCEV_gf_LegacySelectionInitialize (playergroup lp_playerGroup) {
     lv_consoleUIContainer = c_invalidDialogControlId;
 
     // Implementation
+    if (SCEV_LSOverrideActive()) { return; }
     if (((libSCEV_gv_legacySelectionInitialized == true) || (libSCEV_gv_legacyMode == false) || (PlayerGroupCount(lp_playerGroup) == 0))) {
         return ;
     }
@@ -1597,7 +1601,7 @@ void libSCEV_gf_LegacySelectionInitialize (playergroup lp_playerGroup) {
     libSCEV_gv_legacySelectionUnitGroupFrame = DialogControlLastCreated();
     DialogControlHookupStandard(c_triggerControlTypePanel, "UIContainer/ConsoleUIContainer");
     lv_consoleUIContainer = DialogControlLastCreated();
-    DialogControlSetAnimationState(lv_consoleUIContainer, lp_playerGroup, "LegacySelection", "True");
+    libSCEV_gf_LegacySelectionUpdateSelectionLimit(libSCEV_gv_legacySelectionLimit, lp_playerGroup);
     auto0126FD12_g = lp_playerGroup;
     lv_player = -1;
     while (true) {
@@ -1667,7 +1671,12 @@ void libSCEV_gf_LegacySelectionInitialize (playergroup lp_playerGroup) {
 
 void libSCEV_gf_LegacySelectionToggle (bool lp_onOff) {
     // Automatic Variable Declarations
+    unitgroup autoE1A2C566_g;
+    int autoE1A2C566_u;
+    unit autoE1A2C566_var;
+
     // Implementation
+    if (SCEV_LSOverrideActive()) { return; }
     if ((libSCEV_gv_legacySelectionInitialized == false) && (lp_onOff == true)) {
         libSCEV_gf_LegacySelectionInitialize(PlayerGroupActive());
         return ;
@@ -1675,12 +1684,21 @@ void libSCEV_gf_LegacySelectionToggle (bool lp_onOff) {
 
     DialogControlHookupStandard(c_triggerControlTypePanel, "UIContainer/ConsoleUIContainer");
     if ((lp_onOff == true)) {
-        DialogControlSetAnimationState(DialogControlLastCreated(), libSCEV_gv_legacySelectionPlayers, "LegacySelection", "True");
+        libSCEV_gf_LegacySelectionUpdateSelectionLimit(12, libSCEV_gv_legacySelectionPlayers);
         libSCEV_gv_legacySelectionActive = true;
     }
     else {
-        DialogControlSetAnimationState(DialogControlLastCreated(), libSCEV_gv_legacySelectionPlayers, "LegacySelection", "False");
+        libSCEV_gf_LegacySelectionUpdateSelectionLimit(512, libSCEV_gv_legacySelectionPlayers);
         libSCEV_gv_legacySelectionActive = false;
+        autoE1A2C566_g = UnitGroup(null, c_playerAny, RegionEntireMap(), UnitFilter(0, 0, (1 << c_targetFilterMissile), (1 << (c_targetFilterDead - 32))), 0);
+        autoE1A2C566_u = UnitGroupCount(autoE1A2C566_g, c_unitCountAll);
+        for (;; autoE1A2C566_u -= 1) {
+            autoE1A2C566_var = UnitGroupUnitFromEnd(autoE1A2C566_g, autoE1A2C566_u);
+            if (autoE1A2C566_var == null) { break; }
+            UnitBehaviorRemovePlayer(autoE1A2C566_var, "LegacySelection@HideWaypoints", 1, 1);
+            UnitBehaviorRemovePlayer(autoE1A2C566_var, "LegacySelection@Uncommandable", 1, 1);
+            ActorSendTo(libNtve_gf_MainActorofUnit(autoE1A2C566_var), "LegacySelection@SelectedUnits", "Destroy");
+        }
     }
     TriggerEnable(libSCEV_gt_LegacySelectionControlGroupAppend, lp_onOff);
     TriggerEnable(libSCEV_gt_LegacySelectionControlGroupAssign, lp_onOff);
@@ -1835,6 +1853,19 @@ bool auto_libSCEV_gf_LegacySelectionRefreshUI_TriggerFunc (bool testConds, bool 
     return true;
 }
 
+void libSCEV_gf_LegacySelectionMultiplayerRefreshUI (playergroup lp_playerGroup) {
+    // Automatic Variable Declarations
+    // Implementation
+    DialogControlSetVisible(libSCEV_gv_legacySelectionUnitGroupFrame, lp_playerGroup, false);
+    DialogControlSetVisible(libSCEV_gv_legacySelectionUnitGroupFrame, lp_playerGroup, true);
+}
+
+unitgroup libSCEV_gf_LegacySelectionWorldPositionPrune (unitgroup lp_current, unitgroup lp_previous) {
+    // Automatic Variable Declarations
+    // Implementation
+    return SCEV_LSPruneWorldPosition(lp_current, lp_previous);
+}
+
 trigger auto_libSCEV_gf_LegacySelectionInitPreplacedUnits_Trigger = null;
 
 void libSCEV_gf_LegacySelectionInitPreplacedUnits () {
@@ -1926,12 +1957,6 @@ void libSCEV_gf_LegacySelectionHideUIFrames (playergroup lp_playerGroup) {
     // Variable Initialization
 
     // Implementation
-    libNtve_gf_AddRemoveUIFrameTypeForGlobalFilterList(true, c_syncFrameTypeArmyButton);
-    libNtve_gf_AddRemoveUIFrameTypeForGlobalFilterList(true, c_syncFrameTypeIdleWorkerButton);
-    libNtve_gf_AddRemoveUIFrameTypeForGlobalFilterList(true, c_syncFrameTypePylonButton);
-    UISetFrameVisible(lp_playerGroup, c_syncFrameTypeArmyButton, false);
-    UISetFrameVisible(lp_playerGroup, c_syncFrameTypeIdleWorkerButton, false);
-    UISetFrameVisible(lp_playerGroup, c_syncFrameTypePylonButton, false);
     auto2D90C1E3_ae = c_hotkeyControlGroupAppendAndSteal9;
     lv_index = c_hotkeyControlGroupAppendAndSteal0;
     for ( ; ( (auto2D90C1E3_ai >= 0 && lv_index <= auto2D90C1E3_ae) || (auto2D90C1E3_ai < 0 && lv_index >= auto2D90C1E3_ae) ) ; lv_index += auto2D90C1E3_ai ) {
@@ -1942,7 +1967,7 @@ void libSCEV_gf_LegacySelectionHideUIFrames (playergroup lp_playerGroup) {
     for ( ; ( (auto87F4F4DB_ai >= 0 && lv_index <= auto87F4F4DB_ae) || (auto87F4F4DB_ai < 0 && lv_index >= auto87F4F4DB_ae) ) ; lv_index += auto87F4F4DB_ai ) {
         UISetHotkeyAllowed(lp_playerGroup, lv_index, false);
     }
-    lv_index = 12;
+    lv_index = libSCEV_gv_legacySelectionLimit;
     for ( ; ( (auto0C5DA440_ai >= 0 && lv_index <= auto0C5DA440_ae) || (auto0C5DA440_ai < 0 && lv_index >= auto0C5DA440_ae) ) ; lv_index += auto0C5DA440_ai ) {
         DialogControlHookupStandard(c_triggerControlTypePanel, "UIContainer/ConsoleUIContainer/InfoPanel/InfoPaneGroup/PageFrame0/GroupUnitButton" + IntToString(lv_index));
         libNtve_gf_SetDialogItemAcceptMouse(DialogControlLastCreated(), false, lp_playerGroup);
@@ -1953,6 +1978,41 @@ void libSCEV_gf_LegacySelectionHideUIFrames (playergroup lp_playerGroup) {
         DialogControlHookupStandard(c_triggerControlTypePanel, "UIContainer/ConsoleUIContainer/InfoPanel/InfoPaneGroup/PageButton" + IntToString(lv_index));
         libNtve_gf_SetDialogItemAcceptMouse(DialogControlLastCreated(), false, lp_playerGroup);
         DialogControlFadeTransparency(DialogControlLastCreated(), lp_playerGroup, 0.0, 100.0);
+    }
+}
+
+void libSCEV_gf_LegacySelectionUpdateSelectionLimit (int lp_selectionLimit, playergroup lp_playerGroup) {
+    // Variable Declarations
+    int lv_index;
+
+    // Automatic Variable Declarations
+    const int auto8599C9FC_ae = 23;
+    const int auto8599C9FC_ai = 1;
+
+    // Variable Initialization
+
+    // Implementation
+    libSCEV_gv_legacySelectionLimit = lp_selectionLimit;
+    DialogControlHookupStandard(c_triggerControlTypePanel, "UIContainer/ConsoleUIContainer");
+    if (((lp_selectionLimit == 12) || (lp_selectionLimit == 16) || (lp_selectionLimit == 18) || (lp_selectionLimit == 24) || (lp_selectionLimit == 1))) {
+        DialogControlSetAnimationState(DialogControlLastCreated(), libSCEV_gv_legacySelectionPlayers, "LegacySelection", "True");
+        DialogControlSetAnimationState(DialogControlLastCreated(), libSCEV_gv_legacySelectionPlayers, "LegacySelectionLimit", IntToString(lp_selectionLimit));
+    }
+    else {
+        DialogControlSetAnimationState(DialogControlLastCreated(), libSCEV_gv_legacySelectionPlayers, "LegacySelection", "False");
+        DialogControlSetAnimationState(DialogControlLastCreated(), libSCEV_gv_legacySelectionPlayers, "LegacySelectionLimit", "None");
+    }
+    lv_index = 0;
+    for ( ; ( (auto8599C9FC_ai >= 0 && lv_index <= auto8599C9FC_ae) || (auto8599C9FC_ai < 0 && lv_index >= auto8599C9FC_ae) ) ; lv_index += auto8599C9FC_ai ) {
+        DialogControlHookupStandard(c_triggerControlTypePanel, "UIContainer/ConsoleUIContainer/InfoPanel/InfoPaneGroup/PageFrame0/GroupUnitButton" + IntToString(lv_index));
+        if ((lv_index >= libSCEV_gv_legacySelectionLimit)) {
+            libNtve_gf_SetDialogItemAcceptMouse(DialogControlLastCreated(), false, lp_playerGroup);
+            DialogControlFadeTransparency(DialogControlLastCreated(), lp_playerGroup, 0.0, 100.0);
+        }
+        else {
+            libNtve_gf_SetDialogItemAcceptMouse(DialogControlLastCreated(), true, lp_playerGroup);
+            DialogControlFadeTransparency(DialogControlLastCreated(), lp_playerGroup, 0.0, 0.0);
+        }
     }
 }
 
@@ -3930,10 +3990,6 @@ void libSCEV_gf_SegmentedWireframesActivate (bool lp_activateDeactivate, playerg
 void libSCEV_gf_SegmentedWireframesStoreUnit (unit lp_unit) {
     // Variable Declarations
     const int lv_SEGMENT_COUNT = 6;
-    const int lv_YELLOW_MIN = 14;
-    const int lv_YELLOW_MAX = 96;
-    const int lv_RED_MIN = 13;
-    const int lv_RED_MAX = 85;
     const int lv_SEED_MOD = 256;
     int[libSCEV_gv_segmentedWireframesMaxSegments + 1] lv_order;
     int[libSCEV_gv_segmentedWireframesMaxSegments + 1] lv_yellowT;
@@ -3947,26 +4003,12 @@ void libSCEV_gf_SegmentedWireframesStoreUnit (unit lp_unit) {
     int lv_segmentCount;
     int lv_segmentCountMinus1;
     string lv_segmentCountDataTable;
-    int[libSCEV_gv_segmentedWireframesMaxSegments + 1] lv_lifeStage;
-    const int lv_lifeMax = 100;
-    int lv_minLife;
-    int lv_maxLife;
-    int lv_bandSize;
-    int lv_jitter;
-    int lv_lowestRedIndex;
-    int lv_lowestRed;
-    int lv_lowestYellowIndex;
-    int lv_lowestYellow;
-    int lv_highestYellowIndex;
-    int lv_highestYellow;
+    int lv_stepCount;
+    int lv_parity;
 
     // Automatic Variable Declarations
     // Variable Initialization
     lv_segmentCountDataTable = "";
-    lv_lowestRed = 1000;
-    lv_lowestYellowIndex = 1;
-    lv_lowestYellow = 1000;
-    lv_highestYellow = -1;
 
     // Implementation
     UnitGroupAdd(libSCEV_gv_segmentedWireframesUnits, lp_unit);
@@ -3980,6 +4022,11 @@ void libSCEV_gf_SegmentedWireframesStoreUnit (unit lp_unit) {
     }
 
     UnitAbilityAdd(lp_unit, "SegmentedWireframes");
+    if ((ValidatorExecute("SegmentedWireframes@ZergColoring", lp_unit, lp_unit) != 2)) {
+        UnitAbilityAddChargeUsed(lp_unit, "SegmentedWireframes", "Unit/WFSegCount", lv_SEGMENT_COUNT);
+        return ;
+    }
+
     lv_segmentCountDataTable = ("WFSegCount_" + CatalogFieldValueGet(c_gameCatalogUnit, UnitGetType(lp_unit), "LeaderAlias", c_playerAny));
     if ((DataTableValueExists(true, lv_segmentCountDataTable) == true)) {
         lv_segmentCount = DataTableGetInt(true, lv_segmentCountDataTable);
@@ -3992,7 +4039,8 @@ void libSCEV_gf_SegmentedWireframesStoreUnit (unit lp_unit) {
     lv_seed = UnitGetTag(lp_unit);
     lv_seed = lv_seed ^ (lv_seed >> 16);
     lv_seed = ModI((lv_seed + libSCEV_gv_segmentedWireframesGlobalSeed), lv_SEED_MOD);
-    lv_bandSize = (lv_lifeMax / lv_segmentCount);
+    lv_stepCount = ((lv_segmentCount * 2) + 1);
+    lv_parity = ModI((lv_seed / 4), 2);
     lv_index = 0;
     while ((lv_index < lv_segmentCount)) {
         lv_order[lv_index] = lv_index;
@@ -4009,57 +4057,48 @@ void libSCEV_gf_SegmentedWireframesStoreUnit (unit lp_unit) {
         lv_index -= 1;
     }
     lv_rank = 0;
-    lv_seedLocal = lv_seed;
     while ((lv_rank < lv_segmentCount)) {
         lv_index = lv_order[lv_rank];
-        lv_maxLife = (100 - (lv_rank * lv_bandSize));
-        lv_minLife = (lv_maxLife - lv_bandSize);
-        lv_seedLocal = (lv_seedLocal * 1664525 + 1013904223);
-        lv_jitter = ModI(lv_seedLocal, lv_bandSize);
-        lv_lifeStage[lv_index] = (lv_minLife + lv_jitter);
-        lv_yellowT[lv_index] = (lv_lifeStage[lv_index] + 10);
-        lv_redT[lv_index] = (lv_lifeStage[lv_index] - 10);
-        if ((lv_yellowT[lv_index] > lv_YELLOW_MAX)) {
-            lv_yellowT[lv_index] = lv_YELLOW_MAX;
-        }
-
-        if ((lv_yellowT[lv_index] < lv_YELLOW_MIN)) {
-            lv_yellowT[lv_index] = lv_YELLOW_MIN;
-        }
-
-        if ((lv_yellowT[lv_index] > lv_highestYellow)) {
-            lv_highestYellow = lv_yellowT[lv_index];
-            lv_highestYellowIndex = lv_index;
+        if ((lv_parity == 0)) {
+            if ((lv_rank == 0)) {
+                lv_yellowT[lv_index] = lv_stepCount;
+                lv_redT[lv_index] = (lv_segmentCount + 1);
+            }
+            else {
+                if ((lv_rank == lv_segmentCountMinus1)) {
+                    lv_yellowT[lv_index] = lv_segmentCount;
+                    lv_redT[lv_index] = 1;
+                }
+                else {
+                    lv_yellowT[lv_index] = ((lv_stepCount - 1) - lv_rank);
+                    lv_redT[lv_index] = (lv_segmentCount - lv_rank);
+                }
+            }
         }
         else {
-            if ((lv_yellowT[lv_index] < lv_lowestYellow)) {
-                lv_lowestYellow = lv_yellowT[lv_index];
-                lv_lowestYellowIndex = lv_index;
+            if ((lv_rank == lv_segmentCountMinus1)) {
+                lv_yellowT[lv_index] = 3;
+                lv_redT[lv_index] = 1;
             }
-
+            else {
+                if ((lv_rank == (lv_segmentCount - 2))) {
+                    lv_yellowT[lv_index] = 4;
+                    lv_redT[lv_index] = 2;
+                }
+                else {
+                    if ((lv_rank == 0)) {
+                        lv_yellowT[lv_index] = lv_stepCount;
+                        lv_redT[lv_index] = (lv_stepCount - 2);
+                    }
+                    else {
+                        lv_yellowT[lv_index] = ((lv_stepCount - 1) - (2 * lv_rank));
+                        lv_redT[lv_index] = ((lv_stepCount - 2) - (2 * lv_rank));
+                    }
+                }
+            }
         }
-        if ((lv_redT[lv_index] > lv_RED_MAX)) {
-            lv_redT[lv_index] = lv_RED_MAX;
-        }
-
-        if ((lv_redT[lv_index] >= lv_yellowT[lv_index])) {
-            lv_redT[lv_index] = (lv_yellowT[lv_index] - (1 + AbsI(ModI(lv_seedLocal, 7))));
-        }
-
-        if ((lv_redT[lv_index] < lv_RED_MIN)) {
-            lv_redT[lv_index] = lv_RED_MIN;
-        }
-
-        if ((lv_redT[lv_index] < lv_lowestRed)) {
-            lv_lowestRed = lv_redT[lv_index];
-            lv_lowestRedIndex = lv_index;
-        }
-
-        lv_rank += 1;
+        lv_rank = (lv_rank + 1);
     }
-    lv_yellowT[lv_highestYellowIndex] = 99;
-    lv_yellowT[lv_lowestYellowIndex] = lv_YELLOW_MIN;
-    lv_redT[lv_lowestRedIndex] = 11;
     lv_index = 0;
     while ((lv_index < lv_segmentCount)) {
         UnitAbilityAddChargeUsed(lp_unit, "SegmentedWireframes", libSCEV_gv_segmentedWireframesDataPointers[lv_index][0], (100 - lv_yellowT[lv_index]));
@@ -4229,10 +4268,19 @@ void libSCEV_gf_CustomizeMenuDisplay (bool lp_showHide, playergroup lp_players) 
     lv_menuVisibleGroup = PlayerGroupEmpty();
 
     // Implementation
+    if (((libSCEV_gv_multiplayerPresetStarting == true) && (lp_showHide == true))) {
+        return ;
+    }
+
+    if (((libSCEV_gv_multiplayerPresetChoosing == true) && (lp_showHide == false))) {
+        return ;
+    }
+
     if ((libSCEV_gv_customizeMenuDialog == c_invalidDialogId)) {
         libSCEV_gf_CustomizeMenuCreate();
     }
 
+    libSCEV_gf_MultiplayerPresetReadOnlyMenu();
     DialogSetVisible(libSCEV_gv_customizeMenuDialog, lp_players, lp_showHide);
     if ((libSCEV_gv_customizeMenuObserverID_IsPlayer == false)) {
         DialogSetVisible(libSCEV_gv_customizeMenuDialog, PlayerGroupSingle(libSCEV_gv_observerIDPlayer), false);
@@ -4261,6 +4309,7 @@ void libSCEV_gf_CustomizeMenuDisplay (bool lp_showHide, playergroup lp_players) 
         }
         else {
             TriggerEnable(libSCEV_gt_DifficultyOptionsResponses, true);
+            TriggerEnable(libSCEV_gt_DifficultyOptionsPulldownResponse, true);
         }
         TriggerEnable(libSCEV_gt_CollectionsCollectionMenuToggle, true);
     }
@@ -4295,6 +4344,7 @@ void libSCEV_gf_CustomizeMenuDisplay (bool lp_showHide, playergroup lp_players) 
         TriggerEnable(libSCEV_gt_SkinsSkinListItemButtonResponses, false);
         TriggerEnable(libSCEV_gt_SkinsEquipButtonResponses, false);
         TriggerEnable(libSCEV_gt_DifficultyOptionsResponses, false);
+        TriggerEnable(libSCEV_gt_DifficultyOptionsPulldownResponse, false);
         TriggerEnable(libSCEV_gt_CollectionsCollectionMenuToggle, false);
         TriggerEnable(libSCEV_gt_CollectionsEquipButtonResponses, false);
         TriggerEnable(libSCEV_gt_CollectionsListItemButtonResponses, false);
@@ -4320,17 +4370,22 @@ void libSCEV_gf_CustomizeMenuCreate () {
     int lv_optionPanelSizeY;
     int lv_groupingPanelSizeX;
     int lv_groupingPanelSizeY;
+    bool lv_optionIsDisabled;
     int lv_i;
     int lv_skinsMenuContainer;
     int lv_collectionMenuContainer;
     bool lv_gameIsOnline;
     int lv_indexCategory;
+    string lv_pulldownListInstance;
+    int lv_pulldownListIndex;
 
     // Automatic Variable Declarations
     string autoD89A0AA7_userType;
     int autoD89A0AA7_i;
     string auto89C222D1_userType;
     int auto89C222D1_i;
+    int autoC3DE25B2_ae;
+    const int autoC3DE25B2_ai = 1;
     const int auto12758DF7_ae = libSCEV_gv_skinsActiveButtons;
     int auto12758DF7_var;
     const int autoFD318405_ae = 9;
@@ -4353,6 +4408,7 @@ void libSCEV_gf_CustomizeMenuCreate () {
     lv_optionPanelSizeY = 45;
     lv_groupingPanelSizeX = 1100;
     lv_groupingPanelSizeY = 400;
+    lv_optionIsDisabled = true;
     lv_skinsMenuContainer = c_invalidDialogControlId;
     lv_collectionMenuContainer = c_invalidDialogControlId;
     lv_gameIsOnline = libSCEV_gf_GameIsOnline();
@@ -4362,8 +4418,11 @@ void libSCEV_gf_CustomizeMenuCreate () {
         return ;
     }
 
-    if ((lv_gameIsOnline == false)) {
-        libSCEV_gf_DifficultyOptionsBankLoad(false);
+    if ((libSCEV_gf_MultiplayerPresetCampaignOffline() == true)) {
+        if ((libSCEV_gv_difficultyOptionsMenuAllowed == true)) {
+            libSCEV_gf_DifficultyOptionsBankLoad(false);
+        }
+
         libSCEV_gf_SkinsSkinBankLoadOffline(1);
     }
 
@@ -4386,13 +4445,13 @@ void libSCEV_gf_CustomizeMenuCreate () {
     libSCEV_gv_skinsMenuButton = DialogControlLastCreated();
     DialogControlHookup(lv_mainOptionsPanel, c_triggerControlTypeButton, "CollectionsTab");
     libSCEV_gv_collectionsMenuButton = DialogControlLastCreated();
-    if ((lv_gameIsOnline == true)) {
+    if ((libSCEV_gf_MultiplayerPresetMenuDisabled() == true)) {
         DialogControlSetEnabled(libSCEV_gv_difficultyOptionsMenuButton, PlayerGroupAll(), false);
     }
     else {
         DialogControlSetEnabled(libSCEV_gv_difficultyOptionsMenuButton, PlayerGroupAll(), true);
     }
-    if ((lv_gameIsOnline == false)) {
+    if ((libSCEV_gf_MultiplayerPresetMenuAvailable() == true)) {
         DialogControlHookup(lv_mainOptionsPanel, c_triggerControlTypePanel, "TabContainer/CustomizePanel_Difficulty");
         lv_difficultyTabContainer = DialogControlLastCreated();
         DialogControlHookup(lv_difficultyTabContainer, c_triggerControlTypePanel, "ScrollableFrame/ContainerFrame");
@@ -4432,6 +4491,10 @@ void libSCEV_gf_CustomizeMenuCreate () {
                     continue;
                 }
 
+                if ((!((libSCEV_gf_MultiplayerPresetOptionVisible(lv_optionInstance) == true)))) {
+                    continue;
+                }
+
                 DialogControlCreateInPanelFromTemplate(lv_groupingPanel, c_triggerControlTypePanel, "EvoClassic_OptionsMenu/DifficultyOption"+IntToString(lv_optionCount));
                 lv_optionPanel = DialogControlLastCreated();
                 DialogControlSetSize(lv_optionPanel, PlayerGroupAll(), lv_optionPanelSizeX, lv_optionPanelSizeY);
@@ -4449,9 +4512,41 @@ void libSCEV_gf_CustomizeMenuCreate () {
                 }
                 libSCEV_gf_TriggerAddEventDialogControl(libSCEV_gt_DifficultyOptionsResponses, c_playerAny, DialogControlLastCreated(), c_triggerControlEventTypeChecked);
                 libSCEV_gf_DifficultyOptionsSetOptionCheckBox(DialogControlLastCreated(), lv_optionInstance);
+                if ((UserDataGetUserInstance("DifficultyOptions", lv_optionInstance, "RequiresActivated", 1) != "") && (UserDataGetUserInstance("DifficultyOptions", lv_optionInstance, "RequiresActivated", 1) != "[Default]")) {
+                    if ((UserDataGetInt("DifficultyOptions", UserDataGetUserInstance("DifficultyOptions", lv_optionInstance, "RequiresActivated", 1), "Activated", 1) == 1)) {
+                        lv_optionIsDisabled = true;
+                    }
+                    else {
+                        lv_optionIsDisabled = false;
+                    }
+                }
+                else {
+                    lv_optionIsDisabled = true;
+                }
+                DialogControlSetEnabled(DialogControlLastCreated(), PlayerGroupAll(), lv_optionIsDisabled);
+                lv_pulldownListInstance = UserDataGetUserInstance("DifficultyOptions", lv_optionInstance, "IsPulldownList", 1);
+                if ((lv_pulldownListInstance != "") && (lv_pulldownListInstance != "[Default]") && (lv_pulldownListInstance != null)) {
+                    DialogControlHookup(lv_optionPanel, c_triggerControlTypePanel, "PulldownFrame");
+                    DialogControlSetVisible(DialogControlLastCreated(), PlayerGroupAll(), true);
+                    DialogControlCreateInPanelFromTemplate(DialogControlLastCreated(), c_triggerControlTypePulldown, "EvoClassic_OptionsMenu/EvoClassicPulldownTemplate");
+                    autoC3DE25B2_ae = UserDataGetInt("DifficultyOptionsPulldownList", lv_pulldownListInstance, "ItemCount", 1);
+                    lv_pulldownListIndex = 1;
+                    for ( ; ( (autoC3DE25B2_ai >= 0 && lv_pulldownListIndex <= autoC3DE25B2_ae) || (autoC3DE25B2_ai < 0 && lv_pulldownListIndex >= autoC3DE25B2_ae) ) ; lv_pulldownListIndex += autoC3DE25B2_ai ) {
+                        DialogControlAddItem(DialogControlLastCreated(), PlayerGroupAll(), UserDataGetText("DifficultyOptionsPulldownList", lv_pulldownListInstance, "ItemList", lv_pulldownListIndex));
+                    }
+                    DialogControlSelectItem(DialogControlLastCreated(), PlayerGroupAll(), UserDataGetInt("DifficultyOptions", lv_optionInstance, "PulldownSelectedItem", 1));
+                    libSCEV_gf_TriggerAddEventDialogControl(libSCEV_gt_DifficultyOptionsPulldownResponse, c_playerAny, DialogControlLastCreated(), c_triggerControlEventTypeSelectionChanged);
+                    libSCEV_gf_DifficultyOptionsSetOptionPulldown(DialogControlLastCreated(), lv_optionInstance);
+                }
+
                 DialogControlHookup(lv_optionPanel, c_triggerControlTypeLabel, "Label");
                 libNtve_gf_SetDialogItemText(DialogControlLastCreated(), UserDataGetText(lv_difficultyOptions, lv_optionInstance, "Name", 1), PlayerGroupAll());
                 libNtve_gf_SetDialogItemTooltip(DialogControlLastCreated(), UserDataGetText(lv_difficultyOptions, lv_optionInstance, "Description", 1), PlayerGroupAll());
+                if ((UserDataGetInt("DifficultyOptions", lv_optionInstance, "Experimental", 1) == 1)) {
+                    DialogControlHookup(lv_optionPanel, c_triggerControlTypePanel, "ExperimentalFlag");
+                    DialogControlSetVisible(DialogControlLastCreated(), PlayerGroupAll(), true);
+                }
+
             }
             DialogControlSetSize(lv_groupingPanel, PlayerGroupAll(), lv_groupingPanelSizeX, lv_groupingPanelSizeY);
             DialogControlSetPositionRelative(lv_containerFrameBottomAnchor, PlayerGroupAll(), c_anchorTop, lv_groupingPanel, c_anchorBottom, 0, 50);
@@ -4654,6 +4749,17 @@ bool libSCEV_gf_DifficultyOptionsOptionActivated (string lp_instance) {
     }
 }
 
+bool libSCEV_gf_DifficultyOptionsIsOptionPulldown (string lp_instance) {
+    // Automatic Variable Declarations
+    // Implementation
+    if (((UserDataGetUserInstance("DifficultyOptions", lp_instance, "IsPulldownList", 1) == "[Default]") || (UserDataGetUserInstance("DifficultyOptions", lp_instance, "IsPulldownList", 1) == ""))) {
+        return false;
+    }
+    else {
+        return true;
+    }
+}
+
 bool libSCEV_gf_DifficultyOptionsPresetActivated (string lp_preset) {
     // Variable Declarations
     string lv_instance;
@@ -4731,6 +4837,13 @@ void libSCEV_gf_DifficultyOptionsSendEvent (string lp_option, bool lp_activatedD
 
 }
 
+void libSCEV_gf_libSCEV_gf_DifficultyOptionsSendEventPulldown (string lp_option, bool lp_activatedDeactivated, bool lp_sendEvent, int lp_selectedIndex) {
+    // Automatic Variable Declarations
+    // Implementation
+    UserDataSetInt("DifficultyOptions", lp_option, "PulldownSelectedItem", 1, lp_selectedIndex);
+    libSCEV_gf_DifficultyOptionsSendEvent(lp_option, lp_activatedDeactivated, lp_sendEvent);
+}
+
 void libSCEV_gf_DifficultyOptionsBankLoad (bool lp_sendEvent) {
     // Variable Declarations
     string lv_loadedValue;
@@ -4738,6 +4851,8 @@ void libSCEV_gf_DifficultyOptionsBankLoad (bool lp_sendEvent) {
     int lv_index;
     string lv_preset;
     string lv_instance;
+    int lv_i;
+    int lv_pulldownSelection;
 
     // Automatic Variable Declarations
     string auto21F1B030_userType;
@@ -4783,9 +4898,40 @@ void libSCEV_gf_DifficultyOptionsBankLoad (bool lp_sendEvent) {
     libSCEV_gv_difficultyOptionsPresetLoaded = ("Custom");
     lv_option = StringWord(lv_loadedValue, 1);
     while ((lv_option != "") && (lv_option != null)) {
-        libSCEV_gf_DifficultyOptionsSendEvent(lv_option, true, lp_sendEvent);
+        if ((StringContains(lv_option, "%", c_stringAnywhere, c_stringNoCase) == true)) {
+            lv_option = StringReplaceWord(lv_option, "%", " ", c_stringReplaceAll, c_stringNoCase);
+            lv_pulldownSelection = StringToInt(StringWord(lv_option, 2));
+            lv_option = StringWord(lv_option, 1);
+        }
+
+        DbgInternal(("Loaded>" + lv_option));
+        if ((libSCEV_gf_DifficultyOptionsIsOptionPulldown(lv_option) == true)) {
+            DbgInternal("IS Pulldown");
+            DbgInternal(("PulldownValue>" + IntToString(lv_pulldownSelection)));
+            libSCEV_gf_libSCEV_gf_DifficultyOptionsSendEventPulldown(lv_option, true, lp_sendEvent, lv_pulldownSelection);
+        }
+        else {
+            libSCEV_gf_DifficultyOptionsSendEvent(lv_option, true, lp_sendEvent);
+        }
         lv_index += 1;
         lv_option = StringWord(lv_loadedValue, lv_index);
+    }
+}
+
+void libSCEV_gf_DifficultyOptionsAllowMenu (bool lp_allow) {
+    // Automatic Variable Declarations
+    // Implementation
+    libSCEV_gv_difficultyOptionsMenuAllowed = lp_allow;
+    if ((libSCEV_gv_customizeMenuDialog == c_invalidDialogId)) {
+        return ;
+    }
+
+    if ((libSCEV_gf_GameIsOnline() == false) && (lp_allow == true)) {
+        libSCEV_gf_DifficultyOptionsBankLoad(false);
+        DialogControlSetEnabled(libSCEV_gv_difficultyOptionsMenuButton, PlayerGroupAll(), true);
+    }
+    else {
+        DialogControlSetEnabled(libSCEV_gv_difficultyOptionsMenuButton, PlayerGroupAll(), false);
     }
 }
 
@@ -4823,7 +4969,12 @@ void libSCEV_gf_DifficultyOptionsBankSave (int lp_player) {
         for ( ; autoB573E270_i <= UserDataInstanceCount(autoB573E270_userType) ; autoB573E270_i += 1 ) {
             lv_instance = UserDataInstance(autoB573E270_userType, autoB573E270_i);
             if ((libSCEV_gf_DifficultyOptionsOptionActivated(lv_instance) == true)) {
-                lv_saveString = (lv_saveString + (lv_instance + " "));
+                if ((libSCEV_gf_DifficultyOptionsIsOptionPulldown(lv_instance) == true)) {
+                    lv_saveString = (lv_saveString + lv_instance + "%" + IntToString(UserDataGetInt("DifficultyOptions", lv_instance, "PulldownSelectedItem", 1)) + " ");
+                }
+                else {
+                    lv_saveString = (lv_saveString + (lv_instance + " "));
+                }
             }
 
         }
@@ -4878,50 +5029,131 @@ int libSCEV_gf_DifficultyOptionsGetOptionCheckBox (string lp_instance) {
     }
 }
 
+int libSCEV_gf_DifficultyOptionsGetOptionPulldown (string lp_instance) {
+    // Variable Declarations
+    string lv_dataTableValue;
+
+    // Automatic Variable Declarations
+    // Variable Initialization
+    lv_dataTableValue = (libSCEV_gf_DifficultyOptionsGetPrefix() + ((lp_instance) + ".Pulldown"));
+
+    // Implementation
+    if ((DataTableValueExists(true, lv_dataTableValue) == true)) {
+        return libNtve_gf_ValueFromDataTableDialogItem(true, lv_dataTableValue);
+    }
+    else {
+        return c_invalidDialogControlId;
+    }
+}
+
 void libSCEV_gf_DifficultyOptionsSetActivatedOptions (int lp_player) {
     // Variable Declarations
     string lv_instance;
+    string lv_unlocksOptions_Instance;
+    string lv_requiresActivated_Instance;
+    bool lv_requiresActivated_Pass;
     int lv_checkBox;
     bool lv_previouslyActivated;
     int lv_di;
+    int lv_index;
+    bool lv_isChecked;
+    string lv_pulldownListInstance;
 
     // Automatic Variable Declarations
     string auto3D358EEE_userType;
     int auto3D358EEE_i;
+    const int auto24C7D3FA_ae = 2;
+    const int auto24C7D3FA_ai = 1;
 
     // Variable Initialization
     lv_checkBox = c_invalidDialogControlId;
     lv_di = c_invalidDialogControlId;
 
     // Implementation
+    if ((libSCEV_gf_MultiplayerPresetRequested() == true)) {
+        return ;
+    }
+
     auto3D358EEE_userType = "DifficultyOptions";
     auto3D358EEE_i = 1;
     for ( ; auto3D358EEE_i <= UserDataInstanceCount(auto3D358EEE_userType) ; auto3D358EEE_i += 1 ) {
         lv_instance = UserDataInstance(auto3D358EEE_userType, auto3D358EEE_i);
         lv_checkBox = libSCEV_gf_DifficultyOptionsGetOptionCheckBox(lv_instance);
-        if ((lv_checkBox != c_invalidDialogControlId)) {
-            if ((libNtve_gf_DialogItemIsChecked(lv_checkBox, lp_player) == true)) {
-                libSCEV_gf_DifficultyOptionsSendEvent(lv_instance, true, true);
+        if ((lv_checkBox == c_invalidDialogControlId)) {
+            continue;
+        }
+
+        lv_isChecked = libNtve_gf_DialogItemIsChecked(lv_checkBox, lp_player);
+        lv_requiresActivated_Instance = UserDataGetUserInstance("DifficultyOptions", lv_instance, "RequiresActivated", 1);
+        if ((lv_requiresActivated_Instance != "") && (lv_requiresActivated_Instance != "[Default]")) {
+            lv_di = libSCEV_gf_DifficultyOptionsGetOptionCheckBox(lv_requiresActivated_Instance);
+            lv_requiresActivated_Pass = libNtve_gf_DialogItemIsChecked(lv_di, lp_player);
+        }
+        else {
+            lv_requiresActivated_Pass = true;
+        }
+        if ((lv_isChecked == true) && (lv_requiresActivated_Pass == true)) {
+            lv_pulldownListInstance = UserDataGetUserInstance("DifficultyOptions", lv_instance, "IsPulldownList", 1);
+            if ((lv_pulldownListInstance != "") && (lv_pulldownListInstance != "[Default]")) {
+                libSCEV_gf_libSCEV_gf_DifficultyOptionsSendEventPulldown(lv_instance, true, true, UserDataGetInt("DifficultyOptions", lv_instance, "PulldownSelectedItem", 1));
             }
             else {
-                lv_previouslyActivated = libSCEV_gf_DifficultyOptionsOptionActivated(lv_instance);
-                libSCEV_gf_DifficultyOptionsSendEvent(lv_instance, false, lv_previouslyActivated);
+                libSCEV_gf_DifficultyOptionsSendEvent(lv_instance, true, true);
             }
-            if ((lv_instance == "LimitedUnitSelection")) {
-                lv_di = libSCEV_gf_DifficultyOptionsGetOptionCheckBox("DisableIdleAndArmyButtons");
-                if ((libNtve_gf_DialogItemIsChecked(lv_checkBox, lp_player) == true)) {
-                    UserDataSetInt("DifficultyOptions", "DisableIdleAndArmyButtons", "Activated", 1, 1);
-                    TriggerSendEvent((libSCEV_gf_DifficultyOptionsGetPrefix() + ("DisableIdleAndArmyButtons")));
-                    libNtve_gf_SetDialogItemChecked(lv_di, true, PlayerGroupSingle(lp_player));
-                    DialogControlSetEnabled(lv_di, PlayerGroupSingle(lp_player), false);
+        }
+        else {
+            lv_previouslyActivated = libSCEV_gf_DifficultyOptionsOptionActivated(lv_instance);
+            libSCEV_gf_DifficultyOptionsSendEvent(lv_instance, false, lv_previouslyActivated);
+        }
+        lv_index = 1;
+        for ( ; ( (auto24C7D3FA_ai >= 0 && lv_index <= auto24C7D3FA_ae) || (auto24C7D3FA_ai < 0 && lv_index >= auto24C7D3FA_ae) ) ; lv_index += auto24C7D3FA_ai ) {
+            lv_unlocksOptions_Instance = UserDataGetUserInstance("DifficultyOptions", lv_instance, "UnlocksOption", lv_index);
+            if ((lv_unlocksOptions_Instance != null) && (lv_unlocksOptions_Instance != "") && (lv_unlocksOptions_Instance != "[Default]")) {
+                lv_di = libSCEV_gf_DifficultyOptionsGetOptionCheckBox(lv_unlocksOptions_Instance);
+                if ((lv_di != c_invalidDialogControlId)) {
+                    if ((lv_isChecked == true)) {
+                        UserDataSetInt("DifficultyOptions", lv_unlocksOptions_Instance, "Activated", 1, 1);
+                        DialogControlSetEnabled(lv_di, PlayerGroupSingle(lp_player), true);
+                    }
+                    else {
+                        libNtve_gf_SetDialogItemChecked(lv_di, false, PlayerGroupSingle(lp_player));
+                        DialogControlSetEnabled(lv_di, PlayerGroupSingle(lp_player), false);
+                    }
                 }
-                else {
-                    DialogControlSetEnabled(lv_di, PlayerGroupSingle(lp_player), true);
-                }
+
             }
 
         }
+    }
+}
 
+void libSCEV_gf_DifficultyOptionsSetSelectedPulldown (int lp_player) {
+    // Variable Declarations
+    string lv_instance;
+    int lv_pulldown;
+
+    // Automatic Variable Declarations
+    string auto80CFB507_userType;
+    int auto80CFB507_i;
+
+    // Variable Initialization
+    lv_pulldown = c_invalidDialogControlId;
+
+    // Implementation
+    if ((libSCEV_gf_MultiplayerPresetRequested() == true)) {
+        return ;
+    }
+
+    auto80CFB507_userType = "DifficultyOptions";
+    auto80CFB507_i = 1;
+    for ( ; auto80CFB507_i <= UserDataInstanceCount(auto80CFB507_userType) ; auto80CFB507_i += 1 ) {
+        lv_instance = UserDataInstance(auto80CFB507_userType, auto80CFB507_i);
+        lv_pulldown = libSCEV_gf_DifficultyOptionsGetOptionPulldown(lv_instance);
+        if ((lv_pulldown == c_invalidDialogControlId)) {
+            continue;
+        }
+
+        libSCEV_gf_libSCEV_gf_DifficultyOptionsSendEventPulldown(lv_instance, true, true, DialogControlGetSelectedItem(lv_pulldown, lp_player));
     }
 }
 
@@ -4929,6 +5161,12 @@ void libSCEV_gf_DifficultyOptionsSetOptionCheckBox (int lp_dialogItem, string lp
     // Automatic Variable Declarations
     // Implementation
     libNtve_gf_SaveDataTableValueDialogItem(true, (libSCEV_gf_DifficultyOptionsGetPrefix() + ((lp_instance) + ".CheckBox")), lp_dialogItem);
+}
+
+void libSCEV_gf_DifficultyOptionsSetOptionPulldown (int lp_dialogItem, string lp_instance) {
+    // Automatic Variable Declarations
+    // Implementation
+    libNtve_gf_SaveDataTableValueDialogItem(true, (libSCEV_gf_DifficultyOptionsGetPrefix() + ((lp_instance) + ".Pulldown")), lp_dialogItem);
 }
 
 void libSCEV_gf_DifficultyOptionsUncheckOptions (playergroup lp_players) {
@@ -4969,11 +5207,19 @@ void libSCEV_gf_DifficultyOptionsPresetSelect (string lp_preset, playergroup lp_
     string auto7764C351_instance;
     string auto7764C351_field;
     int auto7764C351_i;
+    string auto7315E014_userType;
+    string auto7315E014_instance;
+    string auto7315E014_field;
+    int auto7315E014_i;
 
     // Variable Initialization
     lv_checkBox = c_invalidDialogControlId;
 
     // Implementation
+    if ((libSCEV_gf_MultiplayerPresetRequested() == true)) {
+        libSCEV_gv_difficultyOptionsPresetLoaded = lp_preset;
+    }
+
     lv_i = 0;
     for ( ; ( (auto499CB55C_ai >= 0 && lv_i <= auto499CB55C_ae) || (auto499CB55C_ai < 0 && lv_i >= auto499CB55C_ae) ) ; lv_i += auto499CB55C_ai ) {
         libNtve_gf_SetDialogItemToggled(libSCEV_gv_difficultyOptionsPresetButton[lv_i], false, lp_players);
@@ -5004,6 +5250,21 @@ void libSCEV_gf_DifficultyOptionsPresetSelect (string lp_preset, playergroup lp_
         }
 
     }
+    if ((libSCEV_gf_MultiplayerPresetRequested() == true)) {
+        auto7315E014_userType = "DifficultyPresets";
+        auto7315E014_instance = lp_preset;
+        auto7315E014_field = "MultiplayerOptions";
+        auto7315E014_i = 1;
+        for ( ; auto7315E014_i <= UserDataFieldValueCount(auto7315E014_userType,auto7315E014_field) ; auto7315E014_i += 1 ) {
+            lv_instance = UserDataGetUserInstance(auto7315E014_userType,auto7315E014_instance,auto7315E014_field, auto7315E014_i);
+            lv_checkBox = libSCEV_gf_DifficultyOptionsGetOptionCheckBox(lv_instance);
+            if ((lv_checkBox != c_invalidDialogControlId)) {
+                libNtve_gf_SetDialogItemChecked(lv_checkBox, true, lp_players);
+            }
+
+        }
+    }
+
 }
 
 void libSCEV_gf_DifficultyOptionsBuildSingleSelectInit () {
@@ -5030,6 +5291,38 @@ void libSCEV_gf_DifficultyOptionsBuildSingleSelectInit () {
         if (lv_player < 0) { break; }
         TriggerAddEventUnitSelected(lv_trigger, null, lv_player, false);
         TriggerAddEventUnitSelected(lv_trigger, null, lv_player, true);
+    }
+}
+
+void libSCEV_gf_DifficultyOptionsCustomSelectionLimit (bool lp_activated) {
+    // Automatic Variable Declarations
+    int auto37043BCA_val;
+
+    // Implementation
+    if ((lp_activated == true)) {
+        auto37043BCA_val = UserDataGetInt("DifficultyOptions", "CustomSelectionLimit", "PulldownSelectedItem", 1);
+        if (auto37043BCA_val == 1) {
+            libSCEV_gf_LegacySelectionUpdateSelectionLimit(16, PlayerGroupAll());
+        }
+        else if (auto37043BCA_val == 2) {
+            libSCEV_gf_LegacySelectionUpdateSelectionLimit(18, PlayerGroupAll());
+        }
+        else if (auto37043BCA_val == 3) {
+            libSCEV_gf_LegacySelectionUpdateSelectionLimit(24, PlayerGroupAll());
+        }
+        else if (auto37043BCA_val == 4) {
+            libSCEV_gf_LegacySelectionUpdateSelectionLimit(1, PlayerGroupAll());
+        }
+        else {
+        }
+    }
+    else {
+        if ((libSCEV_gf_DifficultyOptionsOptionActivated("LimitedUnitSelection") == true)) {
+            libSCEV_gf_LegacySelectionUpdateSelectionLimit(12, PlayerGroupAll());
+        }
+        else {
+            libSCEV_gf_LegacySelectionUpdateSelectionLimit(500, PlayerGroupAll());
+        }
     }
 }
 
@@ -5494,9 +5787,9 @@ void libSCEV_gf_CollectionsInitializeCollectionMenu (playergroup lp_player) {
     while (true) {
         autoD8A337C2_var = PlayerGroupNextPlayer(autoD8A337C2_g, autoD8A337C2_var);
         if (autoD8A337C2_var < 0) { break; }
-        if ((libSCEV_gv_collectionsMenuInitialized == false)) {
+        if ((libSCEV_gv_collectionsMenuInitialized[autoD8A337C2_var] == false)) {
             libSCEV_gf_CollectionsUpdateCategories(autoD8A337C2_var);
-            libSCEV_gv_collectionsMenuInitialized = true;
+            libSCEV_gv_collectionsMenuInitialized[autoD8A337C2_var] = true;
         }
 
     }
@@ -5524,7 +5817,7 @@ void libSCEV_gf_CollectionsUpdateCategories (int lp_player) {
     // Variable Initialization
 
     // Implementation
-    if ((libSCEV_gv_collectionsMenuInitialized == false)) {
+    if ((libSCEV_gv_collectionsMenuInitialized[lp_player] == false)) {
         auto3A2F5A9D_var = 1;
         for ( ; auto3A2F5A9D_var <= auto3A2F5A9D_ae; auto3A2F5A9D_var += 1 ) {
             auto6519A1E8_userType = "SCEV_SkinCollections";
@@ -5697,6 +5990,577 @@ bool libSCEV_gf_CollectionsSkinEquippedforCollection (string lp_collection, int 
     else {
         return false;
     }
+}
+
+bool libSCEV_gf_MultiplayerPresetRequested () {
+    // Variable Declarations
+    string lv_value;
+
+    // Automatic Variable Declarations
+    // Variable Initialization
+    lv_value = libSCEV_gf_MultiplayerPresetLobbyValue();
+
+    // Implementation
+    if ((libSCEV_gv_legacyMode == false)) {
+        return false;
+    }
+
+    if (((lv_value == "0001") || (lv_value == "0002") || (lv_value == "0003") || (lv_value == "0004"))) {
+        return true;
+    }
+
+    if ((lv_value != "")) {
+        return false;
+    }
+
+    return (libSCEV_gv_multiplayerPresetTestCustomWithoutLobby && GameIsTestMap(false) && (GameIsOnline() == false));
+}
+
+bool libSCEV_gf_MultiplayerPresetCampaignOffline () {
+    // Automatic Variable Declarations
+    // Implementation
+    return ((libSCEV_gf_GameIsOnline() == false) && (libSCEV_gf_MultiplayerPresetRequested() == false));
+}
+
+bool libSCEV_gf_MultiplayerPresetMenuAvailable () {
+    // Automatic Variable Declarations
+    // Implementation
+    return ((libSCEV_gf_GameIsOnline() == false) || (libSCEV_gf_MultiplayerPresetRequested() == true));
+}
+
+bool libSCEV_gf_MultiplayerPresetMenuDisabled () {
+    // Automatic Variable Declarations
+    // Implementation
+    return ((libSCEV_gf_MultiplayerPresetRequested() == false) && ((libSCEV_gf_GameIsOnline() == true) || (libSCEV_gv_difficultyOptionsMenuAllowed == false)));
+}
+
+bool libSCEV_gf_MultiplayerPresetOptionVisible (string lp_option) {
+    // Automatic Variable Declarations
+    // Implementation
+    if ((lp_option == "[Default]")) {
+        return false;
+    }
+
+    if ((libSCEV_gf_MultiplayerPresetRequested() == false)) {
+        return true;
+    }
+
+    if ((lp_option == "LimitedUnitSelection")) {
+        return true;
+    }
+
+    return (UserDataGetInt("DifficultyOptions", lp_option, "HiddenDuringMultiplayer", 1) == 0);
+}
+
+bool libSCEV_gf_MultiplayerPresetIncludes (string lp_preset, string lp_option) {
+    // Variable Declarations
+    int lv_i;
+
+    // Automatic Variable Declarations
+    int auto73150087_ae;
+    const int auto73150087_ai = 1;
+    int auto7315E000_ae;
+    const int auto7315E000_ai = 1;
+
+    // Variable Initialization
+
+    // Implementation
+    auto73150087_ae = UserDataFieldValueCount("DifficultyPresets", "Options");
+    lv_i = 1;
+    for ( ; ( (auto73150087_ai >= 0 && lv_i <= auto73150087_ae) || (auto73150087_ai < 0 && lv_i >= auto73150087_ae) ) ; lv_i += auto73150087_ai ) {
+        if ((UserDataGetUserInstance("DifficultyPresets", lp_preset, "Options", lv_i) == lp_option)) {
+            return true;
+        }
+
+    }
+    auto7315E000_ae = UserDataFieldValueCount("DifficultyPresets", "MultiplayerOptions");
+    lv_i = 1;
+    for ( ; ( (auto7315E000_ai >= 0 && lv_i <= auto7315E000_ae) || (auto7315E000_ai < 0 && lv_i >= auto7315E000_ae) ) ; lv_i += auto7315E000_ai ) {
+        if ((UserDataGetUserInstance("DifficultyPresets", lp_preset, "MultiplayerOptions", lv_i) == lp_option)) {
+            return true;
+        }
+
+    }
+    return false;
+}
+
+void libSCEV_gf_MultiplayerPresetSyncSelection () {
+    // Variable Declarations
+    int lv_control;
+
+    // Automatic Variable Declarations
+    // Variable Initialization
+
+    // Implementation
+    if ((libSCEV_gf_MultiplayerPresetRequested() == false)) {
+        return ;
+    }
+
+    lv_control = libSCEV_gf_DifficultyOptionsGetOptionCheckBox("LimitedUnitSelection");
+    if ((lv_control != c_invalidDialogControlId)) {
+        libNtve_gf_SetDialogItemChecked(lv_control, (libSCEV_gf_MultiplayerPresetSelectionLimit() > 0), PlayerGroupAll());
+        DialogControlSetEnabled(lv_control, PlayerGroupAll(), false);
+    }
+
+}
+
+void libSCEV_gf_MultiplayerPresetReadChoices () {
+    // Variable Declarations
+    int lv_i;
+    int lv_control;
+    string lv_option;
+    bool lv_checked;
+
+    // Automatic Variable Declarations
+    int auto731500CC_ae;
+    const int auto731500CC_ai = 1;
+
+    // Variable Initialization
+
+    // Implementation
+    if ((libSCEV_gv_multiplayerPresetChoosing == false)) {
+        return ;
+    }
+
+    auto731500CC_ae = UserDataInstanceCount("DifficultyOptions");
+    lv_i = 1;
+    for ( ; ( (auto731500CC_ai >= 0 && lv_i <= auto731500CC_ae) || (auto731500CC_ai < 0 && lv_i >= auto731500CC_ae) ) ; lv_i += auto731500CC_ai ) {
+        lv_option = UserDataInstance("DifficultyOptions", lv_i);
+        if (((lv_option == "LimitedUnitSelection") || (libSCEV_gf_MultiplayerPresetOptionVisible(lv_option) == false))) {
+            continue;
+        }
+
+        lv_control = libSCEV_gf_DifficultyOptionsGetOptionCheckBox(lv_option);
+        if ((lv_control == c_invalidDialogControlId)) {
+            continue;
+        }
+
+        lv_checked = libNtve_gf_DialogItemIsChecked(lv_control, 1);
+        libSCEV_gf_DifficultyOptionsSendEvent(lv_option, lv_checked, false);
+        libNtve_gf_SetDialogItemChecked(lv_control, lv_checked, PlayerGroupAll());
+    }
+    libSCEV_gf_MultiplayerPresetSyncSelection();
+}
+
+void libSCEV_gf_MultiplayerPresetRestoreUI () {
+    // Variable Declarations
+    int lv_console;
+    bool lv_hideButtons;
+
+    // Automatic Variable Declarations
+    // Variable Initialization
+
+    // Implementation
+    if ((libSCEV_gv_multiplayerPresetApplied == false)) {
+        return ;
+    }
+
+    DialogControlHookupStandard(c_triggerControlTypePanel, "UIContainer/ConsoleUIContainer");
+    lv_console = DialogControlLastCreated();
+    if (libSCEV_gf_DifficultyOptionsOptionActivated("HideControlGroupButtons")) {
+        DialogControlSetAnimationState(lv_console, PlayerGroupAll(), "MultiplayerHardcoreMode", "True");
+    }
+    else {
+        DialogControlSetAnimationState(lv_console, PlayerGroupAll(), "MultiplayerHardcoreMode", "False");
+    }
+    lv_hideButtons = (libSCEV_gf_DifficultyOptionsOptionActivated("DisableIdleAndArmyButtons") || (libSCEV_gf_MultiplayerPresetSelectionLimit() > 0));
+    libNtve_gf_AddRemoveUIFrameTypeForGlobalFilterList(true, c_syncFrameTypeArmyButton);
+    libNtve_gf_AddRemoveUIFrameTypeForGlobalFilterList(true, c_syncFrameTypeIdleWorkerButton);
+    if ((lv_hideButtons == true)) {
+        UISetFrameVisible(PlayerGroupAll(), c_syncFrameTypeArmyButton, false);
+        UISetFrameVisible(PlayerGroupAll(), c_syncFrameTypeIdleWorkerButton, false);
+    }
+    else {
+        UISetFrameVisible(PlayerGroupAll(), c_syncFrameTypeArmyButton, true);
+        UISetFrameVisible(PlayerGroupAll(), c_syncFrameTypeIdleWorkerButton, true);
+    }
+}
+
+void libSCEV_gf_MultiplayerPresetApply () {
+    // Variable Declarations
+    int lv_i;
+    string lv_option;
+    bool lv_enabled;
+
+    // Automatic Variable Declarations
+    int auto7315015E_ae;
+    const int auto7315015E_ai = 1;
+
+    // Variable Initialization
+
+    // Implementation
+    if ((libSCEV_gv_multiplayerPresetApplied == true)) {
+        return ;
+    }
+
+    libSCEV_gv_multiplayerPresetApplied = true;
+    TriggerEnable(libSCEV_gt_DifficultyOptionsEvents, true);
+    auto7315015E_ae = UserDataInstanceCount("DifficultyOptions");
+    lv_i = 1;
+    for ( ; ( (auto7315015E_ai >= 0 && lv_i <= auto7315015E_ae) || (auto7315015E_ai < 0 && lv_i >= auto7315015E_ae) ) ; lv_i += auto7315015E_ai ) {
+        lv_option = UserDataInstance("DifficultyOptions", lv_i);
+        if (((lv_option == "LimitedUnitSelection") || (libSCEV_gf_MultiplayerPresetOptionVisible(lv_option) == false))) {
+            continue;
+        }
+
+        if ((UserDataGetInt("DifficultyOptions", lv_option, "Exists", 1) == 0)) {
+            continue;
+        }
+
+        lv_enabled = libSCEV_gf_DifficultyOptionsOptionActivated(lv_option);
+        libSCEV_gf_DifficultyOptionsSendEvent(lv_option, lv_enabled, true);
+    }
+    libSCEV_gf_MultiplayerPresetRestoreUI();
+}
+
+void libSCEV_gf_MultiplayerPresetCameraLock (bool lp_lock) {
+    // Variable Declarations
+    int lv_player;
+
+    // Automatic Variable Declarations
+    const int auto73150192_ae = 15;
+    const int auto73150192_ai = 1;
+
+    // Variable Initialization
+
+    // Implementation
+    lv_player = 1;
+    for ( ; ( (auto73150192_ai >= 0 && lv_player <= auto73150192_ae) || (auto73150192_ai < 0 && lv_player >= auto73150192_ae) ) ; lv_player += auto73150192_ai ) {
+        if (((PlayerType(lv_player) == c_playerTypeUser) && (PlayerStatus(lv_player) == c_playerStatusActive))) {
+            CameraLockInput(lv_player, lp_lock);
+        }
+
+    }
+}
+
+void libSCEV_gf_MultiplayerPresetFinish () {
+    // Variable Declarations
+    int lv_countdownDialog;
+    int lv_countdownPanel;
+    int lv_countdownLabel;
+    int lv_seconds;
+
+    // Automatic Variable Declarations
+    const int auto7315E562_ae = 1;
+    const int auto7315E562_ai = -1;
+
+    // Variable Initialization
+
+    // Implementation
+    if ((libSCEV_gv_multiplayerPresetChoosing == false)) {
+        return ;
+    }
+
+    libSCEV_gv_multiplayerPresetChoosing = false;
+    libSCEV_gv_multiplayerPresetStarting = true;
+    TriggerEnable(libSCEV_gt_MultiplayerPresetsCountdown, false);
+    libSCEV_gf_MultiplayerPresetApply();
+    DialogControlSetAnimationState(libSCEV_gv_customizeMenuPanel, PlayerGroupAll(), "MultiplayerPresetSetup", "False");
+    libNtve_gf_SetDialogItemText(libSCEV_gv_customizeMenuCloseButton, StringExternal("UI/Classic/OptionsMenu/CloseButton"), PlayerGroupAll());
+    DialogControlSetEnabled(libSCEV_gv_customizeMenuCloseButton, PlayerGroupAll(), true);
+    DialogControlSetEnabled(libSCEV_gv_difficultyOptionsMenuButton, PlayerGroupAll(), true);
+    libSCEV_gf_CustomizeMenuDisplay(false, PlayerGroupAll());
+    DialogControlHookupStandard(c_triggerControlTypePanel, "UIContainer/ConsoleUIContainer");
+    DialogControlSetAnimationState(DialogControlLastCreated(), PlayerGroupAll(), "MultiplayerPresetChat", "False");
+    UISetCommandAllowed(PlayerGroupAll(), c_uiCommandAllowButtons, false);
+    UISetCommandAllowed(PlayerGroupAll(), c_uiCommandAllowHotkeys, false);
+    UISetCommandAllowed(PlayerGroupAll(), c_uiCommandAllowSmartClick, false);
+    DialogCreate(500, 400, c_anchorCenter, 0, 0, true);
+    lv_countdownDialog = DialogLastCreated();
+    DialogSetImageVisible(lv_countdownDialog, false);
+    DialogSetFullscreen(lv_countdownDialog, true);
+    DialogSetRenderPriority(lv_countdownDialog, 700);
+    DialogControlCreateFromTemplate(lv_countdownDialog, c_triggerControlTypePanel, "EvoClassic_OptionsMenu/MultiplayerStartCountdownTemplate");
+    lv_countdownPanel = DialogControlLastCreated();
+    DialogControlHookup(lv_countdownPanel, c_triggerControlTypeLabel, libNtve_gf_ConvertStringToUILayoutFrameName("Countdown"));
+    lv_countdownLabel = DialogControlLastCreated();
+    DialogSetVisible(lv_countdownDialog, PlayerGroupAll(), true);
+    lv_seconds = 3;
+    for ( ; ( (auto7315E562_ai >= 0 && lv_seconds <= auto7315E562_ae) || (auto7315E562_ai < 0 && lv_seconds >= auto7315E562_ae) ) ; lv_seconds += auto7315E562_ai ) {
+        TextExpressionSetToken("Param/Expression/lib_SCEV_MultiplayerStartCountdown", "A", IntToText(lv_seconds));
+        libNtve_gf_SetDialogItemText(lv_countdownLabel, TextExpressionAssemble("Param/Expression/lib_SCEV_MultiplayerStartCountdown"), PlayerGroupAll());
+        if ((lv_seconds == 3)) {
+            SoundPlay(SoundLink("UI_Bnet_MatchCountdown3", 0), PlayerGroupAll(), 100.0, 0.0);
+        }
+
+        if ((lv_seconds == 2)) {
+            SoundPlay(SoundLink("UI_Bnet_MatchCountdown2", 0), PlayerGroupAll(), 100.0, 0.0);
+        }
+
+        if ((lv_seconds == 1)) {
+            SoundPlay(SoundLink("UI_Bnet_MatchCountdown1", 0), PlayerGroupAll(), 100.0, 0.0);
+        }
+
+        Wait(1.0, c_timeReal);
+    }
+    DialogDestroy(lv_countdownDialog);
+    SoundPlay(SoundLink("UI_Bnet_MatchCountdownGo", 0), PlayerGroupAll(), 100.0, 0.0);
+    libSCEV_gv_multiplayerPresetStarting = false;
+    GameSetGlobalTimeScale(libSCEV_gv_multiplayerPresetTimeScale);
+    AITimePause(libSCEV_gv_multiplayerPresetAIPaused);
+    GameSetMissionTimePaused(libSCEV_gv_multiplayerPresetMissionPaused);
+    libSCEV_gf_MultiplayerPresetCameraLock(false);
+    UISetCommandAllowed(PlayerGroupAll(), c_uiCommandAllowButtons, true);
+    UISetCommandAllowed(PlayerGroupAll(), c_uiCommandAllowHotkeys, true);
+    UISetCommandAllowed(PlayerGroupAll(), c_uiCommandAllowSmartClick, true);
+}
+
+void libSCEV_gf_MultiplayerPresetRespond () {
+    // Variable Declarations
+    int lv_control;
+    int lv_i;
+    string lv_option;
+
+    // Automatic Variable Declarations
+    int auto7315E104_ae;
+    const int auto7315E104_ai = 1;
+
+    // Variable Initialization
+    lv_control = EventDialogControl();
+
+    // Implementation
+    if (((libSCEV_gv_multiplayerPresetChoosing == false) || (EventPlayer() != 1))) {
+        return ;
+    }
+
+    auto7315E104_ae = UserDataInstanceCount("DifficultyOptions");
+    lv_i = 1;
+    for ( ; ( (auto7315E104_ai >= 0 && lv_i <= auto7315E104_ae) || (auto7315E104_ai < 0 && lv_i >= auto7315E104_ae) ) ; lv_i += auto7315E104_ai ) {
+        lv_option = UserDataInstance("DifficultyOptions", lv_i);
+        if ((lv_control == libSCEV_gf_DifficultyOptionsGetOptionCheckBox(lv_option))) {
+            if (((lv_option == "LimitedUnitSelection") || (libNtve_gf_DialogItemIsChecked(lv_control, 1) == libSCEV_gf_DifficultyOptionsOptionActivated(lv_option)))) {
+                return ;
+            }
+
+        }
+
+    }
+    if ((lv_control == libSCEV_gv_difficultyOptionsPresetButton[0])) {
+        libSCEV_gf_DifficultyOptionsPresetSelect("Hardcore", PlayerGroupAll());
+    }
+    else {
+        if ((lv_control == libSCEV_gv_difficultyOptionsPresetButton[1])) {
+            libSCEV_gf_DifficultyOptionsPresetSelect("Legacy", PlayerGroupAll());
+        }
+        else {
+            if ((lv_control == libSCEV_gv_difficultyOptionsPresetButton[2])) {
+                libSCEV_gf_DifficultyOptionsPresetSelect("Remastered", PlayerGroupAll());
+            }
+            else {
+                libSCEV_gf_DifficultyOptionsPresetSelect("Custom", PlayerGroupAll());
+            }
+        }
+    }
+    libSCEV_gf_MultiplayerPresetReadChoices();
+}
+
+void libSCEV_gf_MultiplayerPresetSetup () {
+    // Variable Declarations
+    int lv_i;
+    int lv_control;
+    string lv_option;
+
+    // Automatic Variable Declarations
+    int auto7315025B_ae;
+    const int auto7315025B_ai = 1;
+    const int auto73150295_ae = 3;
+    const int auto73150295_ai = 1;
+
+    // Variable Initialization
+
+    // Implementation
+    libSCEV_gv_multiplayerPresetChoosing = true;
+    libSCEV_gv_multiplayerPresetSeconds = 60;
+    libSCEV_gv_multiplayerPresetTimeScale = GameGetGlobalTimeScale();
+    libSCEV_gv_multiplayerPresetAIPaused = AITimeIsPaused();
+    libSCEV_gv_multiplayerPresetMissionPaused = GameIsMissionTimePaused();
+    GameSetGlobalTimeScale(0.0);
+    AITimePause(true);
+    GameSetMissionTimePaused(true);
+    libSCEV_gf_MultiplayerPresetCameraLock(true);
+    libSCEV_gf_CustomizeMenuCreate();
+    if ((libSCEV_gv_multiplayerPresetChoosing == false)) {
+        return ;
+    }
+
+    TriggerEnable(libSCEV_gt_DifficultyOptionsEvents, false);
+    DialogControlHookupStandard(c_triggerControlTypePanel, "UIContainer/ConsoleUIContainer");
+    DialogControlSetAnimationState(DialogControlLastCreated(), PlayerGroupAll(), "MultiplayerPresetChat", "True");
+    DialogControlSetAnimationState(libSCEV_gv_customizeMenuPanel, PlayerGroupAll(), "MultiplayerPresetSetup", "True");
+    libSCEV_gf_CustomizeMenuDisplay(true, PlayerGroupAll());
+    TriggerEnable(libSCEV_gt_DifficultyOptionsResponses, true);
+    auto7315025B_ae = UserDataInstanceCount("DifficultyOptions");
+    lv_i = 1;
+    for ( ; ( (auto7315025B_ai >= 0 && lv_i <= auto7315025B_ae) || (auto7315025B_ai < 0 && lv_i >= auto7315025B_ae) ) ; lv_i += auto7315025B_ai ) {
+        lv_option = UserDataInstance("DifficultyOptions", lv_i);
+        if ((libSCEV_gf_MultiplayerPresetOptionVisible(lv_option) == false)) {
+            continue;
+        }
+
+        lv_control = libSCEV_gf_DifficultyOptionsGetOptionCheckBox(lv_option);
+        if ((lv_control == c_invalidDialogControlId)) {
+            continue;
+        }
+
+        libNtve_gf_SetDialogItemChecked(lv_control, libSCEV_gf_DifficultyOptionsOptionActivated(lv_option), PlayerGroupAll());
+        DialogControlSetEnabled(lv_control, PlayerGroupAll(), false);
+        if ((lv_option != "LimitedUnitSelection")) {
+            DialogControlSetEnabled(lv_control, PlayerGroupSingle(1), true);
+        }
+
+    }
+    lv_i = 0;
+    for ( ; ( (auto73150295_ai >= 0 && lv_i <= auto73150295_ae) || (auto73150295_ai < 0 && lv_i >= auto73150295_ae) ) ; lv_i += auto73150295_ai ) {
+        DialogControlSetEnabled(libSCEV_gv_difficultyOptionsPresetButton[lv_i], PlayerGroupAll(), false);
+        DialogControlSetEnabled(libSCEV_gv_difficultyOptionsPresetButton[lv_i], PlayerGroupSingle(1), true);
+        if ((libSCEV_gf_GameIsOnline() == true)) {
+            libSCEV_gf_TriggerAddEventDialogControl(libSCEV_gt_DifficultyOptionsResponses, c_playerAny, libSCEV_gv_difficultyOptionsPresetButton[lv_i], c_triggerControlEventTypeClick);
+        }
+
+    }
+    libSCEV_gf_DifficultyOptionsPresetSelect("Legacy", PlayerGroupAll());
+    libSCEV_gf_MultiplayerPresetSyncSelection();
+    DialogControlSetEnabled(libSCEV_gv_customizeMenuCloseButton, PlayerGroupAll(), false);
+    DialogControlSetEnabled(libSCEV_gv_customizeMenuCloseButton, PlayerGroupSingle(1), true);
+    libNtve_gf_SetDialogItemText(libSCEV_gv_customizeMenuCloseButton, StringExternal("UI/Classic/OptionsMenu/MultiplayerConfirm"), PlayerGroupAll());
+    DialogControlHookup(libSCEV_gv_customizeMenuPanel, c_triggerControlTypeLabel, libNtve_gf_ConvertStringToUILayoutFrameName("MultiplayerSetupStatus"));
+    libSCEV_gv_multiplayerPresetStatus = DialogControlLastCreated();
+    libSCEV_gf_MultiplayerPresetUpdateStatus();
+    UISetCommandAllowed(PlayerGroupAll(), c_uiCommandAllowButtons, false);
+    UISetCommandAllowed(PlayerGroupAll(), c_uiCommandAllowHotkeys, false);
+    UISetCommandAllowed(PlayerGroupAll(), c_uiCommandAllowSmartClick, false);
+    TriggerEnable(libSCEV_gt_MultiplayerPresetsCountdown, true);
+    if (((PlayerType(1) != c_playerTypeUser) || (PlayerStatus(1) != c_playerStatusActive))) {
+        libSCEV_gf_MultiplayerPresetFinish();
+    }
+
+}
+
+void libSCEV_gf_MultiplayerPresetStart () {
+    // Variable Declarations
+    int lv_i;
+    string lv_option;
+    string lv_value;
+    string lv_preset;
+
+    // Automatic Variable Declarations
+    int auto73150352_ae;
+    const int auto73150352_ai = 1;
+
+    // Variable Initialization
+    lv_value = libSCEV_gf_MultiplayerPresetLobbyValue();
+    lv_preset = "Legacy";
+
+    // Implementation
+    if (((libSCEV_gv_multiplayerPresetStarted == true) || (libSCEV_gf_MultiplayerPresetRequested() == false))) {
+        return ;
+    }
+
+    if ((lv_value == "")) {
+        lv_value = "0004";
+    }
+
+    if ((lv_value != "0001") && (lv_value != "0002") && (lv_value != "0003") && (lv_value != "0004")) {
+        return ;
+    }
+
+    libSCEV_gv_multiplayerPresetStarted = true;
+    if ((lv_value == "0002")) {
+        lv_preset = "Hardcore";
+    }
+    else {
+        if ((lv_value == "0003")) {
+            lv_preset = "Remastered";
+        }
+
+    }
+    auto73150352_ae = UserDataInstanceCount("DifficultyOptions");
+    lv_i = 1;
+    for ( ; ( (auto73150352_ai >= 0 && lv_i <= auto73150352_ae) || (auto73150352_ai < 0 && lv_i >= auto73150352_ae) ) ; lv_i += auto73150352_ai ) {
+        lv_option = UserDataInstance("DifficultyOptions", lv_i);
+        if (((lv_option == "LimitedUnitSelection") || (libSCEV_gf_MultiplayerPresetOptionVisible(lv_option) == false))) {
+            continue;
+        }
+
+        if ((UserDataGetInt("DifficultyOptions", lv_option, "Exists", 1) == 0)) {
+            continue;
+        }
+
+        libSCEV_gf_DifficultyOptionsSendEvent(lv_option, libSCEV_gf_MultiplayerPresetIncludes(lv_preset, lv_option), false);
+    }
+    libSCEV_gv_difficultyOptionsPresetLoaded = lv_preset;
+    if ((lv_value == "0004")) {
+        libSCEV_gf_MultiplayerPresetSetup();
+    }
+    else {
+        libSCEV_gf_MultiplayerPresetApply();
+    }
+}
+
+bool libSCEV_gf_MultiplayerPresetBuildQueuePlayerAllowed () {
+    // Automatic Variable Declarations
+    // Implementation
+    return ((PlayerType(UnitGetOwner(EventUnit())) == c_playerTypeUser) || (libSCEV_gv_multiplayerPresetStarted == true));
+}
+
+int libSCEV_gf_MultiplayerPresetSelectionLimit () {
+    // Automatic Variable Declarations
+    // Implementation
+    return SCEV_LSLobbyLimit();
+}
+
+void libSCEV_gf_MultiplayerPresetUpdateStatus () {
+    // Automatic Variable Declarations
+    // Implementation
+    TextExpressionSetToken("Param/Expression/lib_SCEV_MultiplayerSelecting", "A", TextWithColor(PlayerName(1), libNtve_gf_ConvertPlayerColorToColor(PlayerGetColorIndex(1, false))));
+    TextExpressionSetToken("Param/Expression/lib_SCEV_MultiplayerSelecting", "B", IntToText(libSCEV_gv_multiplayerPresetSeconds));
+    libNtve_gf_SetDialogItemText(libSCEV_gv_multiplayerPresetStatus, TextExpressionAssemble("Param/Expression/lib_SCEV_MultiplayerSelecting"), PlayerGroupAll());
+}
+
+string libSCEV_gf_MultiplayerPresetLobbyValue () {
+    // Automatic Variable Declarations
+    // Implementation
+    return GameAttributeGameValue("7313");
+}
+
+void libSCEV_gf_MultiplayerPresetReadOnlyMenu () {
+    // Variable Declarations
+    int lv_i;
+    string lv_option;
+    int lv_control;
+
+    // Automatic Variable Declarations
+    int auto7315E41B_ae;
+    const int auto7315E41B_ai = 1;
+    const int auto7315E43D_ae = 3;
+    const int auto7315E43D_ai = 1;
+
+    // Variable Initialization
+
+    // Implementation
+    if ((libSCEV_gv_multiplayerPresetApplied == false)) {
+        return ;
+    }
+
+    libSCEV_gf_DifficultyOptionsPresetSelect(libSCEV_gv_difficultyOptionsPresetLoaded, PlayerGroupAll());
+    auto7315E41B_ae = UserDataInstanceCount("DifficultyOptions");
+    lv_i = 1;
+    for ( ; ( (auto7315E41B_ai >= 0 && lv_i <= auto7315E41B_ae) || (auto7315E41B_ai < 0 && lv_i >= auto7315E41B_ae) ) ; lv_i += auto7315E41B_ai ) {
+        lv_option = UserDataInstance("DifficultyOptions", lv_i);
+        lv_control = libSCEV_gf_DifficultyOptionsGetOptionCheckBox(lv_option);
+        if ((lv_control != -1)) {
+            libNtve_gf_SetDialogItemChecked(lv_control, libSCEV_gf_DifficultyOptionsOptionActivated(lv_option), PlayerGroupAll());
+            DialogControlSetEnabled(lv_control, PlayerGroupAll(), false);
+        }
+
+    }
+    libSCEV_gf_MultiplayerPresetSyncSelection();
+    lv_i = 0;
+    for ( ; ( (auto7315E43D_ai >= 0 && lv_i <= auto7315E43D_ae) || (auto7315E43D_ai < 0 && lv_i >= auto7315E43D_ae) ) ; lv_i += auto7315E43D_ai ) {
+        DialogControlSetEnabled(libSCEV_gv_difficultyOptionsPresetButton[lv_i], PlayerGroupAll(), false);
+    }
+    DialogControlSetEnabled(libSCEV_gv_customizeMenuRestoreButton, PlayerGroupAll(), false);
+    DialogControlSetEnabled(libSCEV_gv_difficultyOptionsMenuButton, PlayerGroupAll(), true);
 }
 
 // Triggers
@@ -10433,6 +11297,19 @@ bool libSCEV_gt_CustomizeMenuClose_Func (bool testConds, bool runActions) {
         return true;
     }
 
+    if ((libSCEV_gf_MultiplayerPresetRequested() == true)) {
+        if ((libSCEV_gv_multiplayerPresetChoosing == true)) {
+            if ((EventPlayer() == 1)) {
+                libSCEV_gf_MultiplayerPresetFinish();
+            }
+
+        }
+        else {
+            libSCEV_gf_CustomizeMenuToggleVisibility(EventPlayer());
+        }
+        return true;
+    }
+
     if ((GameIsOnline() == false)) {
         libSCEV_gf_DifficultyOptionsBankSave(EventPlayer());
     }
@@ -10520,6 +11397,11 @@ bool libSCEV_gt_DifficultyOptionsResponses_Func (bool testConds, bool runActions
         return true;
     }
 
+    if ((libSCEV_gf_MultiplayerPresetRequested() == true)) {
+        libSCEV_gf_MultiplayerPresetRespond();
+        return true;
+    }
+
     TriggerEnable(TriggerGetCurrent(), false);
     if ((lv_usedItem == libSCEV_gv_difficultyOptionsPresetButton[0])) {
         libSCEV_gf_DifficultyOptionsPresetSelect("Hardcore", lv_triggeringPlayer);
@@ -10549,6 +11431,47 @@ bool libSCEV_gt_DifficultyOptionsResponses_Func (bool testConds, bool runActions
 void libSCEV_gt_DifficultyOptionsResponses_Init () {
     libSCEV_gt_DifficultyOptionsResponses = TriggerCreate("libSCEV_gt_DifficultyOptionsResponses_Func");
     TriggerEnable(libSCEV_gt_DifficultyOptionsResponses, false);
+}
+
+//--------------------------------------------------------------------------------------------------
+// Trigger: DifficultyOptions:PulldownResponse
+//--------------------------------------------------------------------------------------------------
+bool libSCEV_gt_DifficultyOptionsPulldownResponse_Func (bool testConds, bool runActions) {
+    // Variable Declarations
+    int lv_usedItem;
+    playergroup lv_triggeringPlayer;
+
+    // Automatic Variable Declarations
+    // Variable Initialization
+    lv_usedItem = EventDialogControl();
+    lv_triggeringPlayer = PlayerGroupSingle(EventPlayer());
+
+    // Conditions
+    if (testConds) {
+        if (!((TriggerIsEnabled(TriggerGetCurrent()) == true))) {
+            return false;
+        }
+    }
+
+    // Actions
+    if (!runActions) {
+        return true;
+    }
+
+    TriggerEnable(TriggerGetCurrent(), false);
+    libSCEV_gf_DifficultyOptionsSetSelectedPulldown(EventPlayer());
+    if ((DialogIsVisible(libSCEV_gv_customizeMenuDialog, EventPlayer()) == true)) {
+        Wait(0.125, c_timeGame);
+        TriggerEnable(libSCEV_gt_DifficultyOptionsPulldownResponse, true);
+    }
+
+    return true;
+}
+
+//--------------------------------------------------------------------------------------------------
+void libSCEV_gt_DifficultyOptionsPulldownResponse_Init () {
+    libSCEV_gt_DifficultyOptionsPulldownResponse = TriggerCreate("libSCEV_gt_DifficultyOptionsPulldownResponse_Func");
+    TriggerEnable(libSCEV_gt_DifficultyOptionsPulldownResponse, false);
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -10639,6 +11562,10 @@ bool libSCEV_gt_DifficultyOptionsEvents_Func (bool testConds, bool runActions) {
         return true;
     }
 
+    if (((libSCEV_gv_multiplayerPresetChoosing == true) && (libSCEV_gf_MultiplayerPresetRequested() == true))) {
+        return true;
+    }
+
     lv_activated = libSCEV_gf_DifficultyOptionsOptionActivated(lv_instance);
     auto6569E92B_g = PlayerGroupActive();
     lv_player = -1;
@@ -10650,6 +11577,10 @@ bool libSCEV_gt_DifficultyOptionsEvents_Func (bool testConds, bool runActions) {
         }
 
     }
+    if ((libSCEV_gv_multiplayerPresetStarted == true)) {
+        lv_humanPlayers = PlayerGroupAll();
+    }
+
     auto8121AFA6_g = lv_humanPlayers;
     lv_player = -1;
     while (true) {
@@ -10837,10 +11768,10 @@ bool libSCEV_gt_DifficultyOptionsEvents_Func (bool testConds, bool runActions) {
                 autoDEDB8646_var = PlayerGroupNextPlayer(autoDEDB8646_g, autoDEDB8646_var);
                 if (autoDEDB8646_var < 0) { break; }
                 if ((lv_activated == true)) {
-                    TechTreeUpgradeAddLevel(autoDEDB8646_var, "SCBW_NoUpgradeQueue", 1);
+                    libNtve_gf_SetUpgradeLevelForPlayer(autoDEDB8646_var, "SCBW_NoUpgradeQueue", 1);
                 }
                 else {
-                    TechTreeUpgradeAddLevel(autoDEDB8646_var, "SCBW_NoUpgradeQueue", 0);
+                    libNtve_gf_SetUpgradeLevelForPlayer(autoDEDB8646_var, "SCBW_NoUpgradeQueue", 0);
                 }
             }
         }
@@ -10951,9 +11882,21 @@ bool libSCEV_gt_DifficultyOptionsEvents_Func (bool testConds, bool runActions) {
                 TriggerEnable(libSCEV_gt_DifficultyOptionsBuildSingleSelect, false);
             }
         }
+        else if (autoE7CCC347_val == "CustomSelectionLimit") {
+            if ((lv_activated == true)) {
+                libSCEV_gf_DifficultyOptionsCustomSelectionLimit(true);
+            }
+            else {
+                libSCEV_gf_DifficultyOptionsCustomSelectionLimit(false);
+            }
+        }
         else {
         }
     }
+    if ((libSCEV_gv_multiplayerPresetStarted == true)) {
+        libSCEV_gf_MultiplayerPresetRestoreUI();
+    }
+
     return true;
 }
 
@@ -10985,6 +11928,7 @@ void libSCEV_gt_DifficultyOptionsEvents_Init () {
     libSCEV_gf_DifficultyOptionsOptionActivatedEvent(libSCEV_gt_DifficultyOptionsEvents, "DisableUpgradeQueuing");
     libSCEV_gf_DifficultyOptionsOptionActivatedEvent(libSCEV_gt_DifficultyOptionsEvents, "DisableBuildQueuing");
     libSCEV_gf_DifficultyOptionsOptionActivatedEvent(libSCEV_gt_DifficultyOptionsEvents, "SingleSelectOnlyBuild");
+    libSCEV_gf_DifficultyOptionsOptionActivatedEvent(libSCEV_gt_DifficultyOptionsEvents, "CustomSelectionLimit");
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -11106,7 +12050,7 @@ bool libSCEV_gt_DifficultyOptionsBuildSingleQueue_Func (bool testConds, bool run
 
     // Conditions
     if (testConds) {
-        if (!((PlayerType(lv_p) == c_playerTypeUser))) {
+        if (!(libSCEV_gf_MultiplayerPresetBuildQueuePlayerAllowed())) {
             return false;
         }
 
@@ -11458,6 +12402,112 @@ void libSCEV_gt_CollectionsEquipButtonResponses_Init () {
 }
 
 //--------------------------------------------------------------------------------------------------
+// Trigger: MultiplayerPresets:Start
+//--------------------------------------------------------------------------------------------------
+bool libSCEV_gt_MultiplayerPresetsStart_Func (bool testConds, bool runActions) {
+    // Automatic Variable Declarations
+    // Actions
+    if (!runActions) {
+        return true;
+    }
+
+    TriggerEnable(libSCEV_gt_MultiplayerPresetsPlayerLeaves, true);
+    TriggerEnable(libSCEV_gt_MultiplayerPresetsRestore, true);
+    Wait(0.25, c_timeGame);
+    libSCEV_gf_MultiplayerPresetStart();
+    return true;
+}
+
+//--------------------------------------------------------------------------------------------------
+void libSCEV_gt_MultiplayerPresetsStart_Init () {
+    libSCEV_gt_MultiplayerPresetsStart = TriggerCreate("libSCEV_gt_MultiplayerPresetsStart_Func");
+}
+
+//--------------------------------------------------------------------------------------------------
+// Trigger: MultiplayerPresets:Countdown
+//--------------------------------------------------------------------------------------------------
+bool libSCEV_gt_MultiplayerPresetsCountdown_Func (bool testConds, bool runActions) {
+    // Automatic Variable Declarations
+    // Actions
+    if (!runActions) {
+        return true;
+    }
+
+    if ((libSCEV_gv_multiplayerPresetChoosing == false)) {
+        return true;
+    }
+
+    libSCEV_gv_multiplayerPresetSeconds = (libSCEV_gv_multiplayerPresetSeconds - 1);
+    if ((libSCEV_gv_multiplayerPresetSeconds <= 0)) {
+        libSCEV_gf_MultiplayerPresetFinish();
+    }
+    else {
+        libSCEV_gf_MultiplayerPresetUpdateStatus();
+    }
+    return true;
+}
+
+//--------------------------------------------------------------------------------------------------
+void libSCEV_gt_MultiplayerPresetsCountdown_Init () {
+    libSCEV_gt_MultiplayerPresetsCountdown = TriggerCreate("libSCEV_gt_MultiplayerPresetsCountdown_Func");
+    TriggerEnable(libSCEV_gt_MultiplayerPresetsCountdown, false);
+    TriggerAddEventTimePeriodic(libSCEV_gt_MultiplayerPresetsCountdown, 1.0, c_timeReal);
+}
+
+//--------------------------------------------------------------------------------------------------
+// Trigger: MultiplayerPresets:PlayerLeaves
+//--------------------------------------------------------------------------------------------------
+bool libSCEV_gt_MultiplayerPresetsPlayerLeaves_Func (bool testConds, bool runActions) {
+    // Automatic Variable Declarations
+    // Actions
+    if (!runActions) {
+        return true;
+    }
+
+    if ((EventPlayer() == 1)) {
+        libSCEV_gf_MultiplayerPresetFinish();
+    }
+
+    return true;
+}
+
+//--------------------------------------------------------------------------------------------------
+void libSCEV_gt_MultiplayerPresetsPlayerLeaves_Init () {
+    libSCEV_gt_MultiplayerPresetsPlayerLeaves = TriggerCreate("libSCEV_gt_MultiplayerPresetsPlayerLeaves_Func");
+    TriggerEnable(libSCEV_gt_MultiplayerPresetsPlayerLeaves, false);
+    TriggerAddEventPlayerLeft(libSCEV_gt_MultiplayerPresetsPlayerLeaves, c_playerAny, c_gameResultUndecided);
+}
+
+//--------------------------------------------------------------------------------------------------
+// Trigger: MultiplayerPresets:Restore
+//--------------------------------------------------------------------------------------------------
+bool libSCEV_gt_MultiplayerPresetsRestore_Func (bool testConds, bool runActions) {
+    // Automatic Variable Declarations
+    // Actions
+    if (!runActions) {
+        return true;
+    }
+
+    if ((libSCEV_gv_multiplayerPresetChoosing == true)) {
+        libSCEV_gf_MultiplayerPresetCameraLock(true);
+        DialogControlSetAnimationState(libSCEV_gv_customizeMenuPanel, PlayerGroupAll(), "MultiplayerPresetSetup", "True");
+        libSCEV_gf_CustomizeMenuDisplay(true, PlayerGroupAll());
+        return true;
+    }
+
+    libSCEV_gf_MultiplayerPresetRestoreUI();
+    return true;
+}
+
+//--------------------------------------------------------------------------------------------------
+void libSCEV_gt_MultiplayerPresetsRestore_Init () {
+    libSCEV_gt_MultiplayerPresetsRestore = TriggerCreate("libSCEV_gt_MultiplayerPresetsRestore_Func");
+    TriggerEnable(libSCEV_gt_MultiplayerPresetsRestore, false);
+    TriggerAddEventLoadGameDone(libSCEV_gt_MultiplayerPresetsRestore);
+    libSCEV_gf_TakeCommandDetected(libSCEV_gt_MultiplayerPresetsRestore);
+}
+
+//--------------------------------------------------------------------------------------------------
 // Trigger: SCEvo: Events
 //--------------------------------------------------------------------------------------------------
 bool libSCEV_gt_SCEvoEvents_Func (bool testConds, bool runActions) {
@@ -11644,6 +12694,7 @@ void libSCEV_InitTriggers () {
     libSCEV_gt_CustomizeMenuTakeCommand_Init();
     libSCEV_gt_CustomizeMenuEquipDisable_Init();
     libSCEV_gt_DifficultyOptionsResponses_Init();
+    libSCEV_gt_DifficultyOptionsPulldownResponse_Init();
     libSCEV_gt_DifficultyOptionsEvents_Init();
     libSCEV_gt_DifficultyOptionsLimitedRally_Init();
     libSCEV_gt_DifficultyOptionsBuildSingleSelect_Init();
@@ -11656,6 +12707,10 @@ void libSCEV_InitTriggers () {
     libSCEV_gt_CollectionsCollectionMenuToggle_Init();
     libSCEV_gt_CollectionsListItemButtonResponses_Init();
     libSCEV_gt_CollectionsEquipButtonResponses_Init();
+    libSCEV_gt_MultiplayerPresetsStart_Init();
+    libSCEV_gt_MultiplayerPresetsCountdown_Init();
+    libSCEV_gt_MultiplayerPresetsPlayerLeaves_Init();
+    libSCEV_gt_MultiplayerPresetsRestore_Init();
     libSCEV_gt_SCEvoEvents_Init();
 }
 

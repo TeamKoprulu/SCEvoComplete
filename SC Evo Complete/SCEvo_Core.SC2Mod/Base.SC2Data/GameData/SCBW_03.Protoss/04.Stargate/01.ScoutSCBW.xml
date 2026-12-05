@@ -65,10 +65,14 @@
         <Kind value="Ranged"/>
         <Amount value="10.5"/>
     </CEffectDamage>
-    <CEffectMorph id="ScoutSCBW@AirStack@Morph" parent="AirStackingMorphBase" morphTo="ScoutSCBW@AirStack"/>
-    <CEffectCreatePersistent id="ScoutSCBW@AirStack@MorphDelay" parent="AirStackingMorphDelayBase" morphTo="ScoutSCBW@AirStack"/>
-    <CEffectMorph id="ScoutSCBW@Morph" parent="AirStackingMorphBase" morphTo="ScoutSCBW"/>
-    <CEffectCreatePersistent id="ScoutSCBW@MorphDelay" parent="AirStackingMorphDelayBase" morphTo="ScoutSCBW"/>
+    <CEffectIssueOrder id="ScoutSCBW@AirStack@Morph" parent="AirStackingMorphOrderBase" Race="Protoss"/>
+    <CEffectCreatePersistent id="ScoutSCBW@AirStack@MorphDelay" parent="AirStackingMorphDelayBase" morphTo="ScoutSCBW@AirStack" Race="Protoss">
+        <ValidatorArray value="ScoutSCBW@Is"/>
+    </CEffectCreatePersistent>
+    <CEffectIssueOrder id="ScoutSCBW@Morph" parent="AirStackingMorphOrderBase" morphTo="ScoutSCBW" Race="Protoss"/>
+    <CEffectCreatePersistent id="ScoutSCBW@MorphDelay" parent="AirStackingMorphDelayBase" morphTo="ScoutSCBW" Race="Protoss">
+        <ValidatorArray value="ScoutSCBW@Is"/>
+    </CEffectCreatePersistent>
     <CAbilResearch id="ScoutSCBWSightUpgrade" parent="SCBW_Research" race="Protoss">
         <InfoArray index="Research1" Time="146">
             <Resource index="Minerals" value="100"/>
@@ -89,8 +93,8 @@
         <AbilityCategories index="User1" value="1"/>
         <Activity value="UI/Upgrading"/>
     </CAbilResearch>
-    <CAbilMorph id="ScoutSCBW@AirStack@Morph" parent="AirStackingMorphBase" morphTo="ScoutSCBW@AirStack" Race="Terran"/>
-    <CAbilMorph id="ScoutSCBW@Morph" parent="AirStackingMorphBase" morphTo="ScoutSCBW" Race="Terran"/>
+    <CAbilMorph id="ScoutSCBW@AirStack@Morph" parent="AirStackingMorphBase" morphTo="ScoutSCBW@AirStack" Race="Protoss"/>
+    <CAbilMorph id="ScoutSCBW@Morph" parent="AirStackingMorphBase" morphTo="ScoutSCBW" Race="Protoss"/>
     <CValidatorUnitType id="ScoutSCBW@Is" parent="SCBW_Unit" x="Alias_ScoutSCBW">
         <Type value="TechAlias"/>
     </CValidatorUnitType>
@@ -255,6 +259,7 @@
         <On Terms="Behavior.ScoutSpeedBoost.Off" Send="StatusSet Turbo 0"/>
         <On Terms="UnitMovementUpdate.*.Walk; IsStatus Turbo 1" Send="Create Scout_MovementAfterburner"/>
         <On Terms="UnitDeathCustomize; ValidateUnit IsHallucinationSCBW" Send="DeathCustomize Hallucination"/>
+        <On Terms="UnitBirth.ScoutSCBW@AirStack" Send="Create"/>
         <DeathCustoms ModelLink="HallucinationDeath" SoundLink="Sentry_HallucinationDeathLarge" Name="Hallucination"/>
         <DeathCustoms>
             <ModelLink value="DeathVoidShadowMedium"/>
@@ -585,7 +590,15 @@
         <DataRecord Entry="Weapon,ScoutSCBWWeaponGround"/>
     </CDataCollectionAbil>
     <CDataCollectionUnit id="ScoutSCBW" parent="ProtossAirUnitSCBW">
+        <DataRecord Entry="Abil,ScoutSCBW@AirStack@Morph"/>
+        <DataRecord Entry="Abil,ScoutSCBW@Morph"/>
         <DataRecord Entry="Actor,ScoutSCBW@WarpInStargate"/>
+        <DataRecord Entry="Behavior,ScoutSCBW@AirStack"/>
+        <DataRecord Entry="Behavior,ScoutSCBW@AirStackUndo"/>
+        <DataRecord Entry="Effect,ScoutSCBW@AirStack@Morph"/>
+        <DataRecord Entry="Effect,ScoutSCBW@AirStack@MorphDelay"/>
+        <DataRecord Entry="Effect,ScoutSCBW@Morph"/>
+        <DataRecord Entry="Effect,ScoutSCBW@MorphDelay"/>
         <DataRecord Entry="Model,ScoutSCBW@WarpInStargate"/>
         <DataRecord Entry="Model,ScoutSCBW@WarpIn"/>
         <DataRecord Entry="RequirementNode,ScoutSCBW@Show"/>
@@ -602,13 +615,14 @@
         <DataRecord Entry="Sound,ScoutSCBW@Pissed"/>
         <DataRecord Entry="Sound,ScoutSCBW@Movement"/>
         <DataRecord Entry="Tactical,ScoutSCBW"/>
+        <DataRecord Entry="Unit,ScoutSCBW@AirStack"/>
         <DataRecord Entry="Validator,ScoutSCBW@Is"/>
         <DataRecord Entry="Validator,ScoutSCBW@Not"/>
         <TechInfoUpgradeUsed value="ScoutSCBWSightUpgrade"/>
         <TechInfoUpgradeUsed value="ScoutSCBWSpeedUpgrade"/>
     </CDataCollectionUnit>
     <CDataCollectionUnit id="ScoutSCBW@AirStack">
-        <EditorCategories value="DataGroup:Unit,DataFamily:Melee,Race:Terran"/>
+        <EditorCategories value="DataGroup:Unit,DataFamily:Melee,Race:Protoss,ObjectType:Unit"/>
         <DataRecord Entry="Abil,ScoutSCBW@AirStack@Morph"/>
         <DataRecord Entry="Behavior,ScoutSCBW@AirStack"/>
         <DataRecord Entry="Effect,ScoutSCBW@AirStack@Morph"/>
@@ -667,6 +681,7 @@
         <AbilArray Link="move"/>
         <AbilArray Link="Warpable"/>
         <AbilArray Link="ProgressRally"/>
+        <AbilArray Link="ScoutSCBW@AirStack@Morph"/>
         <WeaponArray Link="ScoutSCBWWeaponAir"/>
         <WeaponArray Link="ScoutSCBWWeaponGround"/>
         <CardLayouts>
@@ -714,9 +729,10 @@
     <CUnit id="ScoutSCBW@AirStack" parent="ScoutSCBW">
         <BehaviorArray index="0" Link="ScoutSCBW@AirStackUndo"/>
         <SeparationRadius value="0.1"/>
+        <AbilArray index="5" Link="ScoutSCBW@Morph"/>
     </CUnit>
-    <CBehaviorBuff id="ScoutSCBW@AirStack" parent="AirStackingBase" morphTo="ScoutSCBW@AirStack"/>
-    <CBehaviorBuff id="ScoutSCBW@AirStackUndo" parent="AirStackingUndoBase" morphTo="ScoutSCBW"/>
+    <CBehaviorBuff id="ScoutSCBW@AirStack" parent="AirStackingBase" morphTo="ScoutSCBW@AirStack" Race="Protoss"/>
+    <CBehaviorBuff id="ScoutSCBW@AirStackUndo" parent="AirStackingUndoBase" morphTo="ScoutSCBW" Race="Protoss"/>
     <CUpgrade id="ScoutSCBWSightUpgrade" parent="SCBW_Research">
         <Icon value="Assets\Textures\btn-upgrade-protoss-apialsensors@scbw.dds"/>
         <EffectArrayTemplate Reference="Unit,^ParamId^,Sight" Value="2"/>
